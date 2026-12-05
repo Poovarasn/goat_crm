@@ -1,0 +1,329 @@
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { FileDown, Plus } from 'lucide-react'
+import api from '@/services/api/client'
+import { formatINR } from '@/lib/utils'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input, Label, SelectField, Textarea } from '@/components/ui/input'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import type { Cage, Customer, Goat, PaginatedResponse, Season } from '@/types'
+
+export function SalesPage() {
+  const qc = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const [selectedGoatIds, setSelectedGoatIds] = useState<number[]>([])
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [feedback, setFeedback] = useState<string | null>(null)
+
+  const [form, setForm] = useState({
+    customer_id: '',
+    customer_name: '',
+    customer_phone: '',
+    customer_address: '',
+    sale_date: new Date().toISOString().slice(0, 10),
+    season_id: '',
+    cage_id: '',
+    pricing_method: 'per_goat',
+    cage_count: '1',
+    unit_price: '11500',
+    custom_subtotal: '',
+    discount: '0',
+    transport_charges: '0',
+    advance_received: '0',
+    payment_method: 'Cash',
+    notes: '',
+  })
+
+  const { data: salesData } = useQuery({
+    queryKey: ['sales'],
+    queryFn: async () => (await api.get('/sales?page_size=100')).data,
+  })
+  const { data: customers = [] } = useQuery<Customer[]>({
+    queryKey: ['customers'],
+    queryFn: async () => (await api.get('/customers')).data,
+  })
+  const { data: seasons = [] } = useQuery<Season[]>({
+    queryKey: ['seasons'],
+    queryFn: async () => (await api.get('/seasons')).data,
+  })
+  const { data: cages = [] } = useQuery<Cage[]>({
+    queryKey: ['cages'],
+    queryFn: async () => (await api.get('/cages')).data,
+  })
+  const { data: availableGoats } = useQuery<PaginatedResponse<Goat>>({
+    queryKey: ['goats-available-sale'],
+    queryFn: async () => (await api.get('/goats?include_sold=false&page_size=200')).data,
+  })
+
+  const toggleGoat = (id: number) => {
+    setSelectedGoatIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
+
+  const createMut = useMutation({
+    mutationFn: async () =>
+      (
+        await api.post('/sales', {
+          customer_id: form.customer_id ? Number(form.customer_id) : null,
+          customer_name: form.customer_id ? null : form.customer_name,
+          customer_phone: form.customer_phone || null,
+          customer_address: form.customer_address || null,
+          sale_date: form.sale_date,
+          season_id: form.season_id ? Number(form.season_id) : null,
+          cage_id: form.cage_id ? Number(form.cage_id) : null,
+          pricing_method: form.pricing_method,
+          goat_ids: selectedGoatIds,
+          cage_count: Number(form.cage_count || 0),
+          unit_price: Number(form.unit_price || 0),
+          custom_subtotal: form.pricing_method === 'custom' ? Number(form.custom_subtotal || 0) : null,
+          discount: Number(form.discount || 0),
+          transport_charges: Number(form.transport_charges || 0),
+          advance_received: Number(form.advance_received || 0),
+          payment_method: form.payment_method,
+          notes: form.notes || null,
+          generate_invoice: true,
+        })
+      ).data,
+    onSuccess: (created) => {
+      setOpen(false)
+      setSelectedGoatIds([])
+      setErrorMsg(null)
+      setFeedback(`Sale ${created.sale_code} recorded (${formatINR(created.final_amount)}). Invoice ${created.invoice_number} generated.`)
+      qc.invalidateQueries({ queryKey: ['sales'] })
+      qc.invalidateQueries({ queryKey: ['goats'] })
+      qc.invalidateQueries({ queryKey: ['goats-available-sale'] })
+      qc.invalidateQueries({ queryKey: ['invoices'] })
+      qc.invalidateQueries({ queryKey: ['customers'] })
+    },
+    onError: (err: any) => setErrorMsg(err.response?.data?.detail || 'Failed to record sale.'),
+  })
+
+  const downloadInvoicePdf = async (invoiceId: number, invoiceNum: string) => {
+    const res = await api.get(`/invoices/${invoiceId}/pdf`, { responseType: 'blob' })
+    const url = URL.createObjectURL(res.data)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${invoiceNum.replace(/\//g, '_')}.pdf`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Goat Sales</h1>
+          <p className="text-sm text-muted-foreground">
+            Per goat, per kg, per cage, and negotiated sales with automatic inventory &amp; invoice updates
+          </p>
+        </div>
+        <Button onClick={() => setOpen(true)}>
+          <Plus className="h-4 w-4" /> New Sale
+        </Button>
+      </div>
+
+      {feedback && <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm">{feedback}</div>}
+      {errorMsg && <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{errorMsg}</div>}
+
+      <Card>
+        <CardContent className="p-0">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Sale ID</TableHead>
+                <TableHead>Date &amp; Customer</TableHead>
+                <TableHead>Pricing Method</TableHead>
+                <TableHead>Qty / Weight</TableHead>
+                <TableHead>Final Amount</TableHead>
+                <TableHead>Paid / Balance</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-right">Invoice PDF</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {(salesData?.items || []).map((s: any) => (
+                <TableRow key={s.id}>
+                  <TableCell>
+                    <div className="font-semibold">{s.sale_code}</div>
+                    <div className="text-xs text-muted-foreground">{s.invoice_number || '-'}</div>
+                  </TableCell>
+                  <TableCell>
+                    <div>{s.customer_name}</div>
+                    <div className="text-xs text-muted-foreground">{s.sale_date}</div>
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant="outline" className="capitalize">
+                      {s.pricing_method.replace('_', ' ')}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>
+                    {s.pricing_method === 'per_cage'
+                      ? `${s.cage_count} cage(s)`
+                      : `${s.quantity} goats (${s.total_weight_kg} kg)`}
+                  </TableCell>
+                  <TableCell className="font-semibold">{formatINR(s.final_amount)}</TableCell>
+                  <TableCell className="text-xs">
+                    <div>Paid: {formatINR(s.advance_received)}</div>
+                    <div className="text-muted-foreground">Bal: {formatINR(s.balance_amount)}</div>
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant={s.payment_status === 'Paid' ? 'success' : s.payment_status === 'Partial' ? 'warning' : 'destructive'}>
+                      {s.payment_status}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    {s.invoice_id && (
+                      <Button variant="ghost" size="sm" onClick={() => downloadInvoicePdf(s.invoice_id, s.invoice_number)}>
+                        <FileDown className="h-4 w-4" /> PDF
+                      </Button>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>Create Goat Sale &amp; Generate Invoice</DialogTitle>
+          </DialogHeader>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <Label>Sale Date</Label>
+              <Input type="date" value={form.sale_date} onChange={(e) => setForm({ ...form, sale_date: e.target.value })} />
+            </div>
+            <div>
+              <Label>Customer</Label>
+              <SelectField value={form.customer_id} onChange={(e) => setForm({ ...form, customer_id: e.target.value })}>
+                <option value="">-- New Customer --</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.phone})
+                  </option>
+                ))}
+              </SelectField>
+            </div>
+            {!form.customer_id && (
+              <div>
+                <Label>New Customer Name</Label>
+                <Input value={form.customer_name} onChange={(e) => setForm({ ...form, customer_name: e.target.value })} />
+              </div>
+            )}
+            <div>
+              <Label>Pricing Method</Label>
+              <SelectField value={form.pricing_method} onChange={(e) => setForm({ ...form, pricing_method: e.target.value })}>
+                <option value="per_goat">Per Goat</option>
+                <option value="per_kg">Per Kilogram (kg)</option>
+                <option value="per_cage">Per Cage</option>
+                <option value="custom">Custom Negotiated Amount</option>
+              </SelectField>
+            </div>
+            {form.pricing_method === 'per_cage' && (
+              <div>
+                <Label>Number of Cages</Label>
+                <Input type="number" value={form.cage_count} onChange={(e) => setForm({ ...form, cage_count: e.target.value })} />
+              </div>
+            )}
+            {form.pricing_method === 'custom' ? (
+              <div>
+                <Label>Negotiated Subtotal (INR)</Label>
+                <Input type="number" value={form.custom_subtotal} onChange={(e) => setForm({ ...form, custom_subtotal: e.target.value })} />
+              </div>
+            ) : (
+              <div>
+                <Label>
+                  {form.pricing_method === 'per_kg'
+                    ? 'Price per kg (INR)'
+                    : form.pricing_method === 'per_cage'
+                      ? 'Price per cage (INR)'
+                      : 'Price per goat (INR)'}
+                </Label>
+                <Input type="number" value={form.unit_price} onChange={(e) => setForm({ ...form, unit_price: e.target.value })} />
+              </div>
+            )}
+            <div>
+              <Label>Season (optional)</Label>
+              <SelectField value={form.season_id} onChange={(e) => setForm({ ...form, season_id: e.target.value })}>
+                <option value="">Auto from goats</option>
+                {seasons.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </SelectField>
+            </div>
+            <div>
+              <Label>Cage (optional)</Label>
+              <SelectField value={form.cage_id} onChange={(e) => setForm({ ...form, cage_id: e.target.value })}>
+                <option value="">Auto / Mixed</option>
+                {cages.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.cage_number}
+                  </option>
+                ))}
+              </SelectField>
+            </div>
+            <div>
+              <Label>Discount (INR)</Label>
+              <Input type="number" value={form.discount} onChange={(e) => setForm({ ...form, discount: e.target.value })} />
+            </div>
+            <div>
+              <Label>Transport Charges (INR)</Label>
+              <Input type="number" value={form.transport_charges} onChange={(e) => setForm({ ...form, transport_charges: e.target.value })} />
+            </div>
+            <div>
+              <Label>Advance / Paid (INR)</Label>
+              <Input type="number" value={form.advance_received} onChange={(e) => setForm({ ...form, advance_received: e.target.value })} />
+            </div>
+            <div>
+              <Label>Payment Method</Label>
+              <SelectField value={form.payment_method} onChange={(e) => setForm({ ...form, payment_method: e.target.value })}>
+                <option value="Cash">Cash</option>
+                <option value="UPI">UPI</option>
+                <option value="Bank Transfer">Bank Transfer</option>
+              </SelectField>
+            </div>
+          </div>
+
+          <div className="mt-3">
+            <Label>Select Goats to Sell ({selectedGoatIds.length} selected)</Label>
+            <div className="mt-1 max-h-44 overflow-y-auto border rounded-lg p-2 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              {(availableGoats?.items || []).map((g) => (
+                <label
+                  key={g.id}
+                  className={`flex items-center gap-1.5 p-1.5 rounded border text-xs cursor-pointer ${
+                    selectedGoatIds.includes(g.id) ? 'bg-primary/10 border-primary' : 'hover:bg-muted/50'
+                  }`}
+                >
+                  <input type="checkbox" checked={selectedGoatIds.includes(g.id)} onChange={() => toggleGoat(g.id)} />
+                  <span className="truncate">
+                    {g.goat_code} ({g.current_weight_kg}kg)
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <div className="mt-2">
+            <Label>Notes</Label>
+            <Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+          </div>
+
+          <div className="flex justify-end gap-2 mt-4">
+            <Button variant="outline" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={() => createMut.mutate()} disabled={createMut.isPending}>
+              {createMut.isPending ? 'Confirming...' : 'Confirm Sale & Generate Invoice'}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}

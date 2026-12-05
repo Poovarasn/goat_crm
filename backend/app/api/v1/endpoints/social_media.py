@@ -1,0 +1,383 @@
+import json
+import shutil
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional
+from urllib.parse import quote, urlencode
+from uuid import uuid4
+
+import httpx
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi.responses import RedirectResponse
+from itsdangerous import URLSafeTimedSerializer
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.core.database import get_db
+from app.core.security import decrypt_secret, encrypt_secret, get_current_user, require_admin
+from app.integrations.meta_client import (
+    GRAPH_API_BASE,
+    publish_facebook_post,
+    publish_instagram_post,
+    send_whatsapp_message,
+)
+from app.models.entities import ApplicationSetting, SocialAccount, SocialPost, User
+from app.repositories.audit import log_audit
+from app.schemas.operations import SocialPostCreate
+
+router = APIRouter(prefix="/social-media", tags=["Social Media & WhatsApp"])
+_meta_state = URLSafeTimedSerializer(settings.SECRET_KEY, salt="meta-oauth-state")
+
+
+class ConnectMetaTokenRequest(BaseModel):
+    platform: str  # 'facebook' | 'instagram' | 'whatsapp'
+    access_token: str
+    page_id: Optional[str] = None
+    ig_user_id: Optional[str] = None
+    phone_number_id: Optional[str] = None
+    account_name: Optional[str] = None
+
+
+class WhatsAppShareRequest(BaseModel):
+    recipient_phone: str
+    message: str
+
+
+def _get_setting(db: Session, key: str) -> Optional[str]:
+    row = db.query(ApplicationSetting).filter(ApplicationSetting.key == key).first()
+    if not row:
+        return None
+    if row.is_secret and row.encrypted_value:
+        return decrypt_secret(row.encrypted_value)
+    return row.value
+
+
+@router.get("/accounts")
+def get_connected_accounts(db: Session = Depends(get_db), _user: User = Depends(get_current_user)):
+    """Return status of our single Facebook Page, single Instagram account, and WhatsApp Business account."""
+    accounts = db.query(SocialAccount).filter(SocialAccount.platform.in_(["facebook", "instagram", "whatsapp"])).all()
+    return [
+        {
+            "platform": a.platform,
+            "account_name": a.account_name,
+            "account_identifier": a.account_identifier,
+            "page_id": a.page_id,
+            "ig_user_id": a.ig_user_id,
+            "phone_number_id": a.phone_number_id,
+            "is_connected": a.is_connected,
+            "last_verified_at": a.last_verified_at,
+            "last_error": a.last_error,
+        }
+        for a in accounts
+    ]
+
+
+@router.get("/meta/authorize")
+def meta_oauth_authorize(db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+    app_id = _get_setting(db, "meta_app_id")
+    app_secret = _get_setting(db, "meta_app_secret")
+    redirect_uri = _get_setting(db, "meta_redirect_uri") or f"{settings.BACKEND_PUBLIC_URL}{settings.API_V1_STR}/social-media/meta/callback"
+    if not app_id or not app_secret:
+        raise HTTPException(
+            status_code=400,
+            detail="Meta App ID and App Secret must be configured in Settings -> Integrations before connecting.",
+        )
+
+    state = _meta_state.dumps({"ts": datetime.now(timezone.utc).isoformat()})
+    scopes = "pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish"
+    params = {
+        "client_id": app_id,
+        "redirect_uri": redirect_uri,
+        "scope": scopes,
+        "response_type": "code",
+        "state": state,
+    }
+    return {"authorization_url": f"https://www.facebook.com/v21.0/dialog/oauth?{urlencode(params)}"}
+
+
+@router.get("/meta/callback")
+async def meta_oauth_callback(
+    code: Optional[str] = None,
+    state: Optional[str] = None,
+    error: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    if error or not code or not state:
+        return RedirectResponse(url=f"{settings.FRONTEND_URL}/social-media?meta_error={error or 'missing_code'}")
+    try:
+        _meta_state.loads(state, max_age=600)
+    except Exception:
+        return RedirectResponse(url=f"{settings.FRONTEND_URL}/social-media?meta_error=invalid_state")
+
+    app_id = _get_setting(db, "meta_app_id")
+    app_secret = _get_setting(db, "meta_app_secret")
+    redirect_uri = _get_setting(db, "meta_redirect_uri") or f"{settings.BACKEND_PUBLIC_URL}{settings.API_V1_STR}/social-media/meta/callback"
+    if not app_id or not app_secret:
+        return RedirectResponse(url=f"{settings.FRONTEND_URL}/social-media?meta_error=not_configured")
+
+    async with httpx.AsyncClient(timeout=25.0) as client:
+        token_resp = await client.get(
+            f"{GRAPH_API_BASE}/oauth/access_token",
+            params={"client_id": app_id, "redirect_uri": redirect_uri, "client_secret": app_secret, "code": code},
+        )
+        if token_resp.status_code != 200:
+            return RedirectResponse(url=f"{settings.FRONTEND_URL}/social-media?meta_error=token_exchange_failed")
+        user_token = token_resp.json().get("access_token")
+
+        pages_resp = await client.get(
+            f"{GRAPH_API_BASE}/me/accounts",
+            params={"fields": "id,name,access_token,instagram_business_account{id,username}", "access_token": user_token},
+        )
+        if pages_resp.status_code != 200:
+            return RedirectResponse(url=f"{settings.FRONTEND_URL}/social-media?meta_error=pages_fetch_failed")
+        pages = pages_resp.json().get("data", [])
+
+    if not pages:
+        return RedirectResponse(url=f"{settings.FRONTEND_URL}/social-media?meta_error=no_facebook_page_found")
+
+    # Connect ONLY the single farm Facebook Page & linked single Instagram Professional account
+    page = pages[0]
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    fb = db.query(SocialAccount).filter(SocialAccount.platform == "facebook").first()
+    if fb:
+        fb.account_name = page.get("name")
+        fb.account_identifier = page.get("id")
+        fb.page_id = page.get("id")
+        fb.encrypted_access_token = encrypt_secret(page.get("access_token") or user_token)
+        fb.is_connected = True
+        fb.last_verified_at = now
+        fb.last_error = None
+
+    ig_info = page.get("instagram_business_account")
+    if ig_info:
+        ig = db.query(SocialAccount).filter(SocialAccount.platform == "instagram").first()
+        if ig:
+            ig.account_name = ig_info.get("username") or page.get("name")
+            ig.account_identifier = ig_info.get("id")
+            ig.ig_user_id = ig_info.get("id")
+            ig.page_id = page.get("id")
+            ig.encrypted_access_token = encrypt_secret(page.get("access_token") or user_token)
+            ig.is_connected = True
+            ig.last_verified_at = now
+            ig.last_error = None
+
+    db.commit()
+    return RedirectResponse(url=f"{settings.FRONTEND_URL}/social-media?meta_connected=true")
+
+
+@router.post("/connect-verify")
+async def connect_and_verify_account(
+    payload: ConnectMetaTokenRequest,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """Verify live Graph API credentials for the single farm Facebook Page, Instagram account, or WhatsApp Cloud API."""
+    if payload.platform not in ("facebook", "instagram", "whatsapp"):
+        raise HTTPException(status_code=400, detail="Unsupported platform.")
+
+    acc = db.query(SocialAccount).filter(SocialAccount.platform == payload.platform).first()
+    if not acc:
+        acc = SocialAccount(platform=payload.platform)
+        db.add(acc)
+
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    verified_name = payload.account_name
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            if payload.platform == "facebook":
+                target = payload.page_id or "me"
+                resp = await client.get(f"{GRAPH_API_BASE}/{target}", params={"fields": "id,name", "access_token": payload.access_token})
+            elif payload.platform == "instagram":
+                if not payload.ig_user_id:
+                    raise HTTPException(status_code=400, detail="Instagram Professional Account ID (ig_user_id) is required.")
+                resp = await client.get(f"{GRAPH_API_BASE}/{payload.ig_user_id}", params={"fields": "id,username", "access_token": payload.access_token})
+            else:
+                if not payload.phone_number_id:
+                    raise HTTPException(status_code=400, detail="WhatsApp Phone Number ID is required.")
+                resp = await client.get(
+                    f"{GRAPH_API_BASE}/{payload.phone_number_id}",
+                    headers={"Authorization": f"Bearer {payload.access_token}"},
+                )
+
+        if resp.status_code != 200:
+            acc.is_connected = False
+            acc.last_error = f"Verification failed ({resp.status_code}): {resp.text[:250]}"
+            db.commit()
+            raise HTTPException(status_code=400, detail=acc.last_error)
+
+        info = resp.json()
+        verified_name = info.get("name") or info.get("username") or info.get("verified_name") or verified_name or payload.platform
+    except HTTPException:
+        raise
+    except Exception as exc:
+        acc.is_connected = False
+        acc.last_error = str(exc)
+        db.commit()
+        raise HTTPException(status_code=400, detail=f"Could not verify Meta API token: {exc}")
+
+    acc.account_name = verified_name
+    acc.account_identifier = payload.page_id or payload.ig_user_id or payload.phone_number_id
+    acc.page_id = payload.page_id or acc.page_id
+    acc.ig_user_id = payload.ig_user_id or acc.ig_user_id
+    acc.phone_number_id = payload.phone_number_id or acc.phone_number_id
+    acc.encrypted_access_token = encrypt_secret(payload.access_token)
+    acc.is_connected = True
+    acc.last_verified_at = now
+    acc.last_error = None
+    acc.connected_by = admin.id
+
+    log_audit(db, action="CONNECT_SOCIAL", entity_type="social_account", user=admin, details={"platform": payload.platform})
+    db.commit()
+    return {"message": f"{payload.platform.capitalize()} account verified and connected.", "account_name": verified_name}
+
+
+@router.post("/disconnect/{platform}")
+def disconnect_account(
+    platform: str,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    acc = db.query(SocialAccount).filter(SocialAccount.platform == platform).first()
+    if not acc:
+        raise HTTPException(status_code=404, detail="Account not found.")
+    acc.is_connected = False
+    acc.encrypted_access_token = None
+    acc.encrypted_refresh_token = None
+    acc.last_error = None
+    log_audit(db, action="DISCONNECT_SOCIAL", entity_type="social_account", user=admin, details={"platform": platform})
+    db.commit()
+    return {"message": f"Disconnected {platform}."}
+
+
+@router.post("/upload-media")
+def upload_social_media(file: UploadFile = File(...), _user: User = Depends(get_current_user)):
+    ext = Path(file.filename or "media.jpg").suffix or ".jpg"
+    fname = f"social_{uuid4().hex[:10]}{ext}"
+    dest = settings.UPLOAD_DIR / "social" / fname
+    with dest.open("wb") as buffer:
+        shutil.copyfileobj(file.file, buffer)
+    return {"file_path": f"/uploads/social/{fname}", "file_name": file.filename}
+
+
+@router.get("/posts")
+def list_posts(db: Session = Depends(get_db), _user: User = Depends(get_current_user)):
+    posts = db.query(SocialPost).order_by(SocialPost.created_at.desc(), SocialPost.id.desc()).limit(100).all()
+    return [
+        {
+            "id": p.id,
+            "title": p.title,
+            "caption": p.caption,
+            "description": p.description,
+            "hashtags": p.hashtags,
+            "media_paths": json.loads(p.media_paths or "[]"),
+            "post_facebook": p.post_facebook,
+            "post_instagram": p.post_instagram,
+            "share_whatsapp": p.share_whatsapp,
+            "status": p.status,
+            "scheduled_at": p.scheduled_at,
+            "published_at": p.published_at,
+            "facebook_post_id": p.facebook_post_id,
+            "instagram_media_id": p.instagram_media_id,
+            "whatsapp_message_id": p.whatsapp_message_id,
+            "error_message": p.error_message,
+            "created_at": p.created_at,
+        }
+        for p in posts
+    ]
+
+
+@router.post("/posts", status_code=201)
+async def create_or_publish_post(
+    payload: SocialPostCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    full_caption = payload.caption
+    if payload.description:
+        full_caption = f"{full_caption}\n\n{payload.description}"
+    if payload.hashtags:
+        full_caption = f"{full_caption}\n\n{payload.hashtags}"
+
+    post = SocialPost(
+        farm_id=user.farm_id,
+        title=payload.title.strip(),
+        caption=payload.caption,
+        description=payload.description,
+        hashtags=payload.hashtags,
+        media_paths=json.dumps(payload.media_paths),
+        post_facebook=payload.post_facebook,
+        post_instagram=payload.post_instagram,
+        share_whatsapp=payload.share_whatsapp,
+        status="Scheduled" if (not payload.publish_now and payload.scheduled_at) else "Draft",
+        scheduled_at=payload.scheduled_at,
+        created_by=user.id,
+    )
+    db.add(post)
+    db.flush()
+
+    whatsapp_link = f"https://wa.me/?text={quote(full_caption)}"
+    errors: list[str] = []
+
+    if payload.publish_now:
+        public_img = None
+        if payload.media_paths:
+            first = payload.media_paths[0]
+            public_img = first if first.startswith("http") else f"{settings.BACKEND_PUBLIC_URL}{first}"
+
+        any_success = False
+        if payload.post_facebook:
+            ok, fb_id, err = await publish_facebook_post(db, full_caption, photo_url=public_img)
+            if ok:
+                post.facebook_post_id = fb_id
+                any_success = True
+            elif err:
+                errors.append(f"Facebook: {err}")
+
+        if payload.post_instagram:
+            ok, ig_id, err = await publish_instagram_post(db, full_caption, image_url=public_img)
+            if ok:
+                post.instagram_media_id = ig_id
+                any_success = True
+            elif err:
+                errors.append(f"Instagram: {err}")
+
+        if payload.share_whatsapp and payload.whatsapp_recipient_phone:
+            wa_res = await send_whatsapp_message(db, payload.whatsapp_recipient_phone, full_caption)
+            whatsapp_link = wa_res.get("click_to_chat_url", whatsapp_link)
+            if wa_res.get("sent_via_api"):
+                post.whatsapp_message_id = wa_res.get("message_id")
+                any_success = True
+            elif wa_res.get("error"):
+                errors.append(f"WhatsApp: {wa_res['error']}")
+
+        if errors and not any_success:
+            post.status = "Failed"
+        elif errors and any_success:
+            post.status = "Partial"
+            post.published_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        elif any_success or payload.share_whatsapp:
+            post.status = "Published"
+            post.published_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        post.error_message = " | ".join(errors) if errors else None
+
+    log_audit(db, action="SOCIAL_POST", entity_type="social_post", entity_id=post.id, user=user, details={"status": post.status})
+    db.commit()
+    db.refresh(post)
+    return {
+        "id": post.id,
+        "status": post.status,
+        "error_message": post.error_message,
+        "facebook_post_id": post.facebook_post_id,
+        "instagram_media_id": post.instagram_media_id,
+        "whatsapp_click_to_chat": whatsapp_link,
+    }
+
+
+@router.post("/whatsapp/send")
+async def whatsapp_send(
+    payload: WhatsAppShareRequest,
+    db: Session = Depends(get_db),
+    _user: User = Depends(get_current_user),
+):
+    return await send_whatsapp_message(db, payload.recipient_phone, payload.message)
