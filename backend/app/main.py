@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from app.api.v1.endpoints import (
     auth,
     billing,
+    breeding,
     cages,
     customers,
     dashboard,
@@ -81,6 +82,7 @@ api_prefix = settings.API_V1_STR
 app.include_router(auth.router, prefix=api_prefix)
 app.include_router(dashboard.router, prefix=api_prefix)
 app.include_router(goats.router, prefix=api_prefix)
+app.include_router(breeding.router, prefix=api_prefix)
 app.include_router(purchases.router, prefix=api_prefix)
 app.include_router(suppliers.router, prefix=api_prefix)
 app.include_router(cages.router, prefix=api_prefix)

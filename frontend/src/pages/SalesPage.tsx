@@ -55,7 +55,7 @@ export function SalesPage() {
   })
   const { data: availableGoats } = useQuery<PaginatedResponse<Goat>>({
     queryKey: ['goats-available-sale'],
-    queryFn: async () => (await api.get('/goats?include_sold=false&page_size=200')).data,
+    queryFn: async () => (await api.get('/goats?include_sold=false&for_sale_only=true&page_size=200')).data,
   })
 
   const toggleGoat = (id: number) => {
@@ -291,7 +291,10 @@ export function SalesPage() {
           </div>
 
           <div className="mt-3">
-            <Label>Select Goats to Sell ({selectedGoatIds.length} selected)</Label>
+            <Label>
+              Select Livestock for Sale ({selectedGoatIds.length} selected) —{' '}
+              <span className="text-xs font-normal text-muted-foreground">Breeding females (Not for Sale) are excluded</span>
+            </Label>
             <div className="mt-1 max-h-44 overflow-y-auto border rounded-lg p-2 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
               {(availableGoats?.items || []).map((g) => (
                 <label
@@ -302,7 +305,7 @@ export function SalesPage() {
                 >
                   <input type="checkbox" checked={selectedGoatIds.includes(g.id)} onChange={() => toggleGoat(g.id)} />
                   <span className="truncate">
-                    {g.goat_code} ({g.current_weight_kg}kg)
+                    {g.goat_code} · {g.species} {g.gender} ({g.current_weight_kg}kg)
                   </span>
                 </label>
               ))}

@@ -49,6 +49,7 @@ def _enrich_purchase(db: Session, p: Purchase) -> PurchaseOut:
         season_name=sea.name if sea else None,
         batch_id=p.batch_id,
         goat_quantity=p.goat_quantity,
+        species=p.species,
         breed=p.breed,
         male_quantity=p.male_quantity,
         female_quantity=p.female_quantity,
@@ -175,6 +176,7 @@ def create_purchase(
         season_id=payload.season_id,
         batch_id=payload.batch_id,
         goat_quantity=payload.goat_quantity,
+        species=payload.species,
         breed=payload.breed.strip(),
         male_quantity=male_qty,
         female_quantity=female_qty,
@@ -256,6 +258,10 @@ def create_purchase(
             qr_path = generate_goat_qr_code(goat_code, qr_value)
             gender = genders[idx]
             ready = payload.avg_weight_kg >= payload.target_weight_kg
+            is_female = gender == "Female"
+            purpose = "Breeding" if is_female else "Sale"
+            is_for_sale = not is_female
+            sale_status = "Not for Sale" if not is_for_sale else ("Ready for Sale" if ready else "Available")
 
             goat = Goat(
                 farm_id=user.farm_id,
@@ -263,8 +269,11 @@ def create_purchase(
                 qr_code_value=qr_value,
                 qr_image_path=qr_path,
                 name=f"{payload.breed.strip()} {goat_code}",
+                species=payload.species,
                 breed=payload.breed.strip(),
                 gender=gender,
+                purpose=purpose,
+                is_for_sale=is_for_sale,
                 age_group=payload.age_group,
                 purchase_id=purchase.id,
                 supplier_id=supplier.id,
@@ -277,7 +286,7 @@ def create_purchase(
                 current_cage_id=payload.cage_id,
                 season_id=payload.season_id,
                 batch_id=payload.batch_id,
-                sale_status="Ready for Sale" if ready else "Available",
+                sale_status=sale_status,
             )
             db.add(goat)
             db.flush()
@@ -287,6 +296,7 @@ def create_purchase(
                     purchase_id=purchase.id,
                     goat_id=goat.id,
                     goat_code=goat_code,
+                    species=goat.species,
                     breed=goat.breed,
                     gender=gender,
                     weight_kg=payload.avg_weight_kg,

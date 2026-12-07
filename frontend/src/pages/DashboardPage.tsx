@@ -69,14 +69,14 @@ export function DashboardPage() {
   const goatCards = gs
     ? [
         { label: 'Total Purchased', value: gs.total_purchased },
-        { label: 'Current Live Goats', value: gs.current_live_count, highlight: true },
-        { label: 'Goats Sold', value: gs.sold_count },
+        { label: 'Current Live Animals', value: `${gs.current_live_count} (${gs.goat_species_count ?? 0}G / ${gs.sheep_species_count ?? 0}S)`, highlight: true },
+        { label: 'Animals Sold', value: gs.sold_count },
         { label: 'Deceased', value: gs.deceased_count },
         { label: 'Under Treatment', value: gs.under_treatment_count },
-        { label: 'Male Goats', value: gs.male_count },
-        { label: 'Female Goats', value: gs.female_count },
-        { label: 'Kids', value: gs.kids_count },
-        { label: 'Mature Goats', value: gs.mature_count },
+        { label: 'Males (For Sale)', value: gs.male_count },
+        { label: 'Breeding Females (Not for Sale)', value: `${gs.breeding_females_count ?? gs.female_count} (${gs.pregnant_females_count ?? 0} Pregnant)` },
+        { label: 'Kids / Lambs', value: gs.kids_count },
+        { label: 'Mature', value: gs.mature_count },
         { label: 'Ready for Sale', value: gs.ready_for_sale_count, highlight: true },
       ]
     : []

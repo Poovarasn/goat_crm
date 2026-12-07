@@ -169,6 +169,7 @@ class Purchase(Base):
     season_id: Mapped[Optional[int]] = mapped_column(ForeignKey("seasons.id"), index=True)
     batch_id: Mapped[Optional[int]] = mapped_column(ForeignKey("batches.id"), index=True)
     goat_quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    species: Mapped[str] = mapped_column(String(20), default="Goat", nullable=False)  # 'Goat' | 'Sheep'
     breed: Mapped[str] = mapped_column(String(100), nullable=False)
     male_quantity: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     female_quantity: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -204,8 +205,11 @@ class Goat(Base):
     qr_code_value: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
     qr_image_path: Mapped[Optional[str]] = mapped_column(String(500))
     name: Mapped[Optional[str]] = mapped_column(String(120))
+    species: Mapped[str] = mapped_column(String(20), default="Goat", nullable=False, index=True)  # 'Goat' | 'Sheep'
     breed: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     gender: Mapped[str] = mapped_column(String(15), nullable=False, index=True)  # 'Male' | 'Female'
+    purpose: Mapped[str] = mapped_column(String(30), default="Sale", nullable=False, index=True)  # 'Breeding' | 'Sale'
+    is_for_sale: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, index=True)
     age_group: Mapped[str] = mapped_column(String(20), default="Kid", nullable=False)  # 'Kid' | 'Mature'
     date_of_birth: Mapped[Optional[date]] = mapped_column(Date)
     purchase_id: Mapped[Optional[int]] = mapped_column(ForeignKey("purchases.id"), index=True)
@@ -243,6 +247,7 @@ class PurchaseItem(Base):
     purchase_id: Mapped[int] = mapped_column(ForeignKey("purchases.id", ondelete="CASCADE"), nullable=False, index=True)
     goat_id: Mapped[Optional[int]] = mapped_column(ForeignKey("goats.id", ondelete="SET NULL"), index=True)
     goat_code: Mapped[str] = mapped_column(String(40), nullable=False)
+    species: Mapped[str] = mapped_column(String(20), default="Goat", nullable=False)
     breed: Mapped[str] = mapped_column(String(100), nullable=False)
     gender: Mapped[str] = mapped_column(String(15), nullable=False)
     weight_kg: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
@@ -676,4 +681,33 @@ class ApplicationSetting(Base):
     category: Mapped[str] = mapped_column(String(50), default="general", nullable=False)
     description: Mapped[Optional[str]] = mapped_column(String(255))
     updated_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+
+# 31. breeding_records
+class BreedingRecord(Base):
+    __tablename__ = "breeding_records"
+    __table_args__ = (
+        Index("ix_breeding_dam_status", "dam_id", "status"),
+        Index("ix_breeding_delivery_date", "actual_delivery_date"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id"), nullable=False, default=1)
+    breeding_code: Mapped[str] = mapped_column(String(40), unique=True, nullable=False, index=True)
+    dam_id: Mapped[int] = mapped_column(ForeignKey("goats.id", ondelete="CASCADE"), nullable=False, index=True)
+    sire_id: Mapped[Optional[int]] = mapped_column(ForeignKey("goats.id", ondelete="SET NULL"), index=True)
+    species: Mapped[str] = mapped_column(String(20), default="Goat", nullable=False)
+    mating_date: Mapped[Optional[date]] = mapped_column(Date, index=True)
+    expected_due_date: Mapped[Optional[date]] = mapped_column(Date, index=True)
+    actual_delivery_date: Mapped[Optional[date]] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(30), default="Bred / Pregnant", nullable=False, index=True)
+    kids_born_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    male_kids_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    female_kids_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    stillborn_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    notes: Mapped[Optional[str]] = mapped_column(Text)
+    recorded_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"))
+    is_sample: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)

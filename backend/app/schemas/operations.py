@@ -50,6 +50,7 @@ class PurchaseCreate(BaseModel):
     cage_id: Optional[int] = None
     override_capacity: bool = False
     goat_quantity: int = Field(..., ge=1, le=5000)
+    species: str = Field(default="Goat", pattern="^(Goat|Sheep)$")
     breed: str = Field(..., min_length=1, max_length=100)
     male_quantity: int = Field(default=0, ge=0)
     female_quantity: int = Field(default=0, ge=0)
@@ -78,6 +79,7 @@ class PurchaseOut(BaseModel):
     season_name: Optional[str] = None
     batch_id: Optional[int] = None
     goat_quantity: int
+    species: str = "Goat"
     breed: str
     male_quantity: int
     female_quantity: int
@@ -105,12 +107,17 @@ class PurchaseOut(BaseModel):
 class GoatCreate(BaseModel):
     goat_code: Optional[str] = None
     name: Optional[str] = None
+    species: str = Field(default="Goat", pattern="^(Goat|Sheep)$")
     breed: str = Field(..., min_length=1, max_length=100)
     gender: str = Field(..., pattern="^(Male|Female)$")
+    purpose: Optional[str] = Field(default=None, pattern="^(Breeding|Sale)$")
+    is_for_sale: Optional[bool] = None
     age_group: str = Field(default="Kid", pattern="^(Kid|Mature)$")
     date_of_birth: Optional[date] = None
     purchase_date: Optional[date] = None
     supplier_id: Optional[int] = None
+    parent_sire_id: Optional[int] = None
+    parent_dam_id: Optional[int] = None
     initial_weight_kg: float = Field(default=10.0, ge=0)
     current_weight_kg: Optional[float] = Field(default=None, ge=0)
     target_weight_kg: float = Field(default=25.0, gt=0)
@@ -126,8 +133,11 @@ class GoatCreate(BaseModel):
 
 class GoatUpdate(BaseModel):
     name: Optional[str] = None
+    species: Optional[str] = Field(default=None, pattern="^(Goat|Sheep)$")
     breed: Optional[str] = None
     gender: Optional[str] = Field(default=None, pattern="^(Male|Female)$")
+    purpose: Optional[str] = Field(default=None, pattern="^(Breeding|Sale)$")
+    is_for_sale: Optional[bool] = None
     age_group: Optional[str] = Field(default=None, pattern="^(Kid|Mature)$")
     date_of_birth: Optional[date] = None
     target_weight_kg: Optional[float] = Field(default=None, gt=0)
@@ -156,10 +166,15 @@ class GoatOut(BaseModel):
     qr_code_value: str
     qr_image_path: Optional[str] = None
     name: Optional[str] = None
+    species: str = "Goat"
     breed: str
     gender: str
+    purpose: str = "Sale"
+    is_for_sale: bool = True
     age_group: str
     date_of_birth: Optional[date] = None
+    parent_sire_id: Optional[int] = None
+    parent_dam_id: Optional[int] = None
     purchase_id: Optional[int] = None
     supplier_id: Optional[int] = None
     supplier_name: Optional[str] = None
@@ -395,3 +410,57 @@ class SettingUpdateItem(BaseModel):
     value: Optional[str] = None
     is_secret: bool = False
     category: Optional[str] = None
+
+
+# --- Breeding & Kidding/Lambing Monitoring ---
+class BreedingRecordCreate(BaseModel):
+    dam_id: int
+    sire_id: Optional[int] = None
+    mating_date: Optional[date] = None
+    expected_due_date: Optional[date] = None
+    actual_delivery_date: Optional[date] = None
+    status: str = Field(default="Bred / Pregnant", pattern="^(Planned|Bred / Pregnant|Delivered|Aborted / Failed)$")
+    male_kids_count: int = Field(default=0, ge=0, le=20)
+    female_kids_count: int = Field(default=0, ge=0, le=20)
+    stillborn_count: int = Field(default=0, ge=0, le=20)
+    auto_register_kids: bool = True
+    kid_initial_weight_kg: float = Field(default=2.5, ge=0, le=30)
+    kid_target_weight_kg: float = Field(default=25.0, gt=0, le=200)
+    notes: Optional[str] = None
+
+
+class BreedingDeliveryUpdate(BaseModel):
+    actual_delivery_date: date
+    status: str = Field(default="Delivered", pattern="^(Delivered|Aborted / Failed)$")
+    male_kids_count: int = Field(default=0, ge=0, le=20)
+    female_kids_count: int = Field(default=0, ge=0, le=20)
+    stillborn_count: int = Field(default=0, ge=0, le=20)
+    auto_register_kids: bool = True
+    kid_initial_weight_kg: float = Field(default=2.5, ge=0, le=30)
+    kid_target_weight_kg: float = Field(default=25.0, gt=0, le=200)
+    notes: Optional[str] = None
+
+
+class BreedingRecordOut(BaseModel):
+    id: int
+    breeding_code: str
+    dam_id: int
+    dam_code: str = ""
+    dam_name: Optional[str] = None
+    sire_id: Optional[int] = None
+    sire_code: Optional[str] = None
+    sire_name: Optional[str] = None
+    species: str
+    mating_date: Optional[date] = None
+    expected_due_date: Optional[date] = None
+    actual_delivery_date: Optional[date] = None
+    status: str
+    kids_born_count: int
+    male_kids_count: int
+    female_kids_count: int
+    stillborn_count: int
+    notes: Optional[str] = None
+    is_sample: bool = False
+    created_at: datetime
+
+    model_config = {"from_attributes": True}

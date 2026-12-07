@@ -136,12 +136,17 @@ def create_sale(payload: SaleCreate, db: Session = Depends(get_db), user: User =
     if len(goats) != len(unique_goat_ids):
         raise HTTPException(status_code=404, detail="One or more selected goats were not found.")
 
-    # Prevent selling the same goat twice or selling deceased goats
+    # Prevent selling the same goat twice, deceased goats, or breeding females (not for sale)
     for g in goats:
         if g.sale_status == "Sold" or db.query(SaleItem).filter(SaleItem.goat_id == g.id).first():
-            raise HTTPException(status_code=400, detail=f"Goat {g.goat_code} has already been sold and cannot be sold twice.")
+            raise HTTPException(status_code=400, detail=f"{g.species} {g.goat_code} has already been sold and cannot be sold twice.")
         if g.death_status:
-            raise HTTPException(status_code=400, detail=f"Goat {g.goat_code} is marked deceased and cannot be sold.")
+            raise HTTPException(status_code=400, detail=f"{g.species} {g.goat_code} is marked deceased and cannot be sold.")
+        if not g.is_for_sale or g.sale_status == "Not for Sale" or (g.gender == "Female" and g.purpose == "Breeding"):
+            raise HTTPException(
+                status_code=400,
+                detail=f"{g.species} {g.goat_code} is a breeding female (Not for Sale) and cannot be sold.",
+            )
 
     total_weight_kg = round(sum(g.current_weight_kg for g in goats), 2)
     quantity = len(goats)

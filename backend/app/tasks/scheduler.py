@@ -13,6 +13,7 @@ from app.core.database import SessionLocal
 from app.integrations.gmail_client import send_gmail_message
 from app.models.entities import (
     ApplicationSetting,
+    BreedingRecord,
     Goat,
     Invoice,
     MedicalRecord,
@@ -138,6 +139,48 @@ def run_reminder_sweep(db: Session) -> dict[str, int]:
                     )
                 )
 
+    # 3b. Generate kidding / lambing due-date reminders for pregnant females
+    active_pregs = (
+        db.query(BreedingRecord)
+        .filter(
+            BreedingRecord.status == "Bred / Pregnant",
+            BreedingRecord.expected_due_date.isnot(None),
+        )
+        .all()
+    )
+    for br in active_pregs:
+        days_left = (br.expected_due_date - today).days
+        if days_left in (7, 3, 0) or days_left < 0:
+            exists = (
+                db.query(Reminder)
+                .filter(
+                    Reminder.entity_type == "breeding",
+                    Reminder.entity_id == br.id,
+                    Reminder.remind_on_date == today,
+                )
+                .first()
+            )
+            if not exists:
+                dam = db.query(Goat).filter(Goat.id == br.dam_id).first()
+                dam_label = f"{dam.species} {dam.goat_code}" if dam else f"Dam #{br.dam_id}"
+                due_label = "overdue" if days_left < 0 else ("due today" if days_left == 0 else f"due in {days_left} day(s)")
+                db.add(
+                    Reminder(
+                        farm_id=br.farm_id,
+                        title=f"Delivery {due_label}: {dam_label}",
+                        reminder_type="breeding",
+                        entity_type="breeding",
+                        entity_id=br.id,
+                        due_date=br.expected_due_date,
+                        remind_on_date=today,
+                        offset_days=days_left,
+                        status="Pending",
+                        send_email=True,
+                        message=f"{dam_label} ({br.breeding_code}) is {due_label} (expected {br.expected_due_date}).",
+                        is_sample=br.is_sample,
+                    )
+                )
+
     db.flush()
 
     # 4. Trigger due reminders -> create CRM notifications + send Gmail emails if configured
@@ -163,6 +206,7 @@ def run_reminder_sweep(db: Session) -> dict[str, int]:
             "maturity": "/seasons",
             "weight": "/weights",
             "social_post": "/social-media",
+            "breeding": "/goats",
         }
         for u in users:
             db.add(

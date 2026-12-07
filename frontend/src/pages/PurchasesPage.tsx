@@ -26,6 +26,7 @@ export function PurchasesPage() {
     season_id: '',
     cage_id: '',
     goat_quantity: '20',
+    species: 'Goat',
     breed: 'Boer Cross',
     male_quantity: '10',
     female_quantity: '10',
@@ -71,6 +72,7 @@ export function PurchasesPage() {
           season_id: form.season_id ? Number(form.season_id) : null,
           cage_id: form.cage_id ? Number(form.cage_id) : null,
           goat_quantity: Number(form.goat_quantity),
+          species: form.species,
           breed: form.breed,
           male_quantity: Number(form.male_quantity),
           female_quantity: Number(form.female_quantity),
@@ -162,7 +164,7 @@ export function PurchasesPage() {
                     </TableCell>
                     <TableCell>
                       <div>
-                        {p.goat_quantity} &times; {p.breed} ({p.male_quantity}M / {p.female_quantity}F)
+                        {p.goat_quantity} &times; {p.species || 'Goat'} ({p.breed}) · {p.male_quantity}M / {p.female_quantity}F
                       </div>
                       <div className="text-xs text-muted-foreground">
                         Avg {p.avg_weight_kg} kg @ {formatINR(p.unit_price)}
@@ -239,6 +241,13 @@ export function PurchasesPage() {
                     {c.cage_number} (Avail: {c.available_capacity})
                   </option>
                 ))}
+              </SelectField>
+            </div>
+            <div>
+              <Label>Species</Label>
+              <SelectField value={form.species} onChange={(e) => setForm({ ...form, species: e.target.value })}>
+                <option value="Goat">Goat</option>
+                <option value="Sheep">Sheep</option>
               </SelectField>
             </div>
             <div>

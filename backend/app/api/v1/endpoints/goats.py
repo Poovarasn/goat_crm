@@ -16,6 +16,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import get_current_user
 from app.models.entities import (
+    BreedingRecord,
     Cage,
     CageAssignment,
     CageTransfer,
@@ -39,6 +40,21 @@ from app.utils.codes import generate_goat_qr_code, generate_next_code, paginate_
 router = APIRouter(prefix="/goats", tags=["Goats"])
 
 
+def _resolve_purpose_and_sale(
+    gender: str,
+    purpose: Optional[str],
+    is_for_sale: Optional[bool],
+    ready: bool,
+) -> tuple[str, bool, str]:
+    resolved_purpose = purpose or ("Breeding" if gender == "Female" else "Sale")
+    resolved_for_sale = (resolved_purpose != "Breeding") if is_for_sale is None else is_for_sale
+    if not resolved_for_sale:
+        sale_status = "Not for Sale"
+    else:
+        sale_status = "Ready for Sale" if ready else "Available"
+    return resolved_purpose, resolved_for_sale, sale_status
+
+
 def _enrich_goat(db: Session, g: Goat, cages_map: dict, seasons_map: dict, suppliers_map: dict) -> GoatOut:
     cage = cages_map.get(g.current_cage_id)
     season = seasons_map.get(g.season_id)
@@ -49,10 +65,15 @@ def _enrich_goat(db: Session, g: Goat, cages_map: dict, seasons_map: dict, suppl
         qr_code_value=g.qr_code_value,
         qr_image_path=g.qr_image_path,
         name=g.name,
+        species=g.species,
         breed=g.breed,
         gender=g.gender,
+        purpose=g.purpose,
+        is_for_sale=g.is_for_sale,
         age_group=g.age_group,
         date_of_birth=g.date_of_birth,
+        parent_sire_id=g.parent_sire_id,
+        parent_dam_id=g.parent_dam_id,
         purchase_id=g.purchase_id,
         supplier_id=g.supplier_id,
         supplier_name=supplier.name if supplier else None,
@@ -95,6 +116,9 @@ def _create_single_goat(db: Session, payload: GoatCreate, user: User) -> Goat:
     cur_w = payload.current_weight_kg if payload.current_weight_kg is not None else payload.initial_weight_kg
     est_val = payload.estimated_value if payload.estimated_value is not None else payload.purchase_price
     ready = cur_w >= payload.target_weight_kg
+    purpose, is_for_sale, sale_status = _resolve_purpose_and_sale(
+        payload.gender, payload.purpose, payload.is_for_sale, ready
+    )
 
     goat = Goat(
         farm_id=user.farm_id,
@@ -102,12 +126,17 @@ def _create_single_goat(db: Session, payload: GoatCreate, user: User) -> Goat:
         qr_code_value=qr_val,
         qr_image_path=qr_path,
         name=payload.name or f"{payload.breed} {goat_code}",
+        species=payload.species,
         breed=payload.breed.strip(),
         gender=payload.gender,
+        purpose=purpose,
+        is_for_sale=is_for_sale,
         age_group=payload.age_group,
         date_of_birth=payload.date_of_birth,
         purchase_date=payload.purchase_date or date.today(),
         supplier_id=payload.supplier_id,
+        parent_sire_id=payload.parent_sire_id,
+        parent_dam_id=payload.parent_dam_id,
         initial_weight_kg=payload.initial_weight_kg,
         current_weight_kg=cur_w,
         target_weight_kg=payload.target_weight_kg,
@@ -117,7 +146,7 @@ def _create_single_goat(db: Session, payload: GoatCreate, user: User) -> Goat:
         season_id=payload.season_id,
         batch_id=payload.batch_id,
         health_status=payload.health_status,
-        sale_status="Ready for Sale" if ready else "Available",
+        sale_status=sale_status,
         notes=payload.notes,
     )
     db.add(goat)
@@ -161,7 +190,10 @@ def list_goats(
     search: Optional[str] = Query(default=None),
     season_id: Optional[int] = Query(default=None),
     cage_id: Optional[int] = Query(default=None),
+    species: Optional[str] = Query(default=None),
     gender: Optional[str] = Query(default=None),
+    purpose: Optional[str] = Query(default=None),
+    for_sale_only: Optional[bool] = Query(default=None),
     breed: Optional[str] = Query(default=None),
     health_status: Optional[str] = Query(default=None),
     sale_status: Optional[str] = Query(default=None),
@@ -177,8 +209,16 @@ def list_goats(
         q = q.filter(Goat.season_id == season_id)
     if cage_id:
         q = q.filter(Goat.current_cage_id == cage_id)
+    if species:
+        q = q.filter(Goat.species == species)
     if gender:
         q = q.filter(Goat.gender == gender)
+    if purpose:
+        q = q.filter(Goat.purpose == purpose)
+    if for_sale_only is True:
+        q = q.filter(Goat.is_for_sale.is_(True), Goat.sale_status != "Not for Sale")
+    elif for_sale_only is False:
+        q = q.filter(Goat.is_for_sale.is_(False))
     if breed:
         q = q.filter(Goat.breed == breed)
     if health_status:
@@ -246,10 +286,15 @@ async def import_goats_excel(
         if not any(r):
             continue
         row_map = {headers[i]: r[i] for i in range(min(len(headers), len(r)))}
+        species = str(row_map.get("species") or "Goat").strip().capitalize()
+        if species not in ("Goat", "Sheep"):
+            species = "Goat"
         breed = str(row_map.get("breed") or "Boer").strip()
         gender = str(row_map.get("gender") or "Male").strip().capitalize()
         if gender not in ("Male", "Female"):
             gender = "Male"
+        purpose_raw = str(row_map.get("purpose") or "").strip().capitalize()
+        purpose = purpose_raw if purpose_raw in ("Breeding", "Sale") else None
         age_group = str(row_map.get("age_group") or "Kid").strip().capitalize()
         if age_group not in ("Kid", "Mature"):
             age_group = "Kid"
@@ -259,8 +304,10 @@ async def import_goats_excel(
         payload = GoatCreate(
             goat_code=str(row_map.get("goat_code") or "").strip() or None,
             name=str(row_map.get("name") or "").strip() or None,
+            species=species,
             breed=breed,
             gender=gender,
+            purpose=purpose,
             age_group=age_group,
             initial_weight_kg=float(row_map.get("initial_weight_kg") or row_map.get("weight") or 12.0),
             current_weight_kg=float(row_map.get("current_weight_kg") or row_map.get("weight") or 12.0),
@@ -295,14 +342,14 @@ def export_goats_excel(
     ws = wb.active
     ws.title = "Goats"
     ws.append([
-        "goat_code", "name", "breed", "gender", "age_group",
+        "goat_code", "name", "species", "breed", "gender", "purpose", "is_for_sale", "age_group",
         "initial_weight_kg", "current_weight_kg", "target_weight_kg",
         "purchase_price", "cage_number", "season_code",
         "health_status", "vaccination_status", "sale_status", "death_status",
     ])
     for g in goats:
         ws.append([
-            g.goat_code, g.name, g.breed, g.gender, g.age_group,
+            g.goat_code, g.name, g.species, g.breed, g.gender, g.purpose, "Yes" if g.is_for_sale else "No", g.age_group,
             g.initial_weight_kg, g.current_weight_kg, g.target_weight_kg,
             g.purchase_price, cages.get(g.current_cage_id, ""), seasons.get(g.season_id, ""),
             g.health_status, g.vaccination_status, g.sale_status, "Yes" if g.death_status else "No",
@@ -366,6 +413,18 @@ def get_goat_profile(goat_id: int, db: Session = Depends(get_db), _user: User = 
     sale = db.query(Sale).filter(Sale.id == sale_item.sale_id).first() if sale_item else None
     photos = db.query(GoatPhoto).filter(GoatPhoto.goat_id == goat.id).order_by(GoatPhoto.uploaded_at.desc()).all()
     expenses = db.query(Expense).filter(Expense.goat_id == goat.id, Expense.source_type != "purchase").all()
+    breeding_records = (
+        db.query(BreedingRecord)
+        .filter((BreedingRecord.dam_id == goat.id) | (BreedingRecord.sire_id == goat.id))
+        .order_by(BreedingRecord.mating_date.desc(), BreedingRecord.id.desc())
+        .all()
+    )
+    offspring = (
+        db.query(Goat)
+        .filter((Goat.parent_dam_id == goat.id) | (Goat.parent_sire_id == goat.id))
+        .order_by(Goat.id.desc())
+        .all()
+    )
 
     return {
         "goat": _enrich_goat(db, goat, cages_map, seasons_map, suppliers_map),
@@ -424,6 +483,36 @@ def get_goat_profile(goat_id: int, db: Session = Depends(get_db), _user: User = 
         } if sale else None,
         "photos": [{"id": p.id, "file_path": p.file_path, "caption": p.caption, "is_primary": p.is_primary} for p in photos],
         "expenses": [{"id": e.id, "expense_date": e.expense_date, "category": e.category, "amount": e.amount, "description": e.description} for e in expenses],
+        "breeding_records": [
+            {
+                "id": b.id,
+                "breeding_code": b.breeding_code,
+                "mating_date": b.mating_date,
+                "expected_due_date": b.expected_due_date,
+                "actual_delivery_date": b.actual_delivery_date,
+                "status": b.status,
+                "kids_born_count": b.kids_born_count,
+                "male_kids_count": b.male_kids_count,
+                "female_kids_count": b.female_kids_count,
+                "stillborn_count": b.stillborn_count,
+                "notes": b.notes,
+            }
+            for b in breeding_records
+        ],
+        "offspring": [
+            {
+                "id": kid.id,
+                "goat_code": kid.goat_code,
+                "name": kid.name,
+                "species": kid.species,
+                "gender": kid.gender,
+                "purpose": kid.purpose,
+                "is_for_sale": kid.is_for_sale,
+                "sale_status": kid.sale_status,
+                "date_of_birth": kid.date_of_birth,
+            }
+            for kid in offspring
+        ],
     }
 
 
@@ -473,6 +562,14 @@ def update_goat(
 
     for k, v in data.items():
         setattr(goat, k, v)
+
+    if goat.sale_status != "Sold":
+        if "purpose" in data and "is_for_sale" not in data:
+            goat.is_for_sale = goat.purpose != "Breeding"
+        if not goat.is_for_sale:
+            goat.sale_status = "Not for Sale"
+        elif goat.sale_status == "Not for Sale":
+            goat.sale_status = "Ready for Sale" if goat.current_weight_kg >= goat.target_weight_kg else "Available"
 
     if goat.death_status:
         goat.health_status = "Deceased"

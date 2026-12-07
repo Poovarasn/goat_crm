@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.security import get_current_user
 from app.models.entities import (
+    BreedingRecord,
     Cage,
     Expense,
     Goat,
@@ -49,6 +50,15 @@ def get_dashboard(
     kids = [g for g in live_goats if g.age_group == "Kid"]
     mature = [g for g in live_goats if g.age_group == "Mature"]
     ready_for_sale = [g for g in live_goats if g.sale_status == "Ready for Sale"]
+    goat_species_count = sum(1 for g in live_goats if g.species == "Goat")
+    sheep_species_count = sum(1 for g in live_goats if g.species == "Sheep")
+    for_sale_count = sum(1 for g in live_goats if g.is_for_sale and g.sale_status != "Not for Sale")
+    breeding_females_count = sum(1 for g in live_goats if g.gender == "Female" and not g.is_for_sale)
+    pregnant_females_count = (
+        db.query(BreedingRecord)
+        .filter(BreedingRecord.status == "Bred / Pregnant")
+        .count()
+    )
 
     seasons = {s.id: s.name for s in db.query(Season).all()}
     cages = {c.id: f"{c.cage_number} ({c.name})" for c in db.query(Cage).all()}
@@ -175,6 +185,11 @@ def get_dashboard(
             "kids_count": len(kids),
             "mature_count": len(mature),
             "ready_for_sale_count": len(ready_for_sale),
+            "goat_species_count": goat_species_count,
+            "sheep_species_count": sheep_species_count,
+            "for_sale_count": for_sale_count,
+            "breeding_females_count": breeding_females_count,
+            "pregnant_females_count": pregnant_females_count,
             "by_season": [{"name": k, "count": v} for k, v in by_season.items()],
             "by_cage": [{"name": k, "count": v} for k, v in by_cage.items()],
         },

@@ -69,10 +69,15 @@ export interface Goat {
   qr_code_value: string
   qr_image_path?: string | null
   name?: string | null
+  species: 'Goat' | 'Sheep'
   breed: string
   gender: 'Male' | 'Female'
+  purpose: 'Breeding' | 'Sale'
+  is_for_sale: boolean
   age_group: 'Kid' | 'Mature'
   date_of_birth?: string | null
+  parent_sire_id?: number | null
+  parent_dam_id?: number | null
   purchase_id?: number | null
   supplier_id?: number | null
   supplier_name?: string | null
@@ -130,4 +135,76 @@ export interface Customer {
   outstanding_amount: number
   last_purchase_date?: string | null
   whatsapp_link?: string | null
+}
+
+export interface BreedingRecord {
+  id: number
+  breeding_code: string
+  dam_id: number
+  dam_code: string
+  dam_name?: string | null
+  sire_id?: number | null
+  sire_code?: string | null
+  sire_name?: string | null
+  species: 'Goat' | 'Sheep'
+  mating_date?: string | null
+  expected_due_date?: string | null
+  actual_delivery_date?: string | null
+  status: 'Planned' | 'Bred / Pregnant' | 'Delivered' | 'Aborted / Failed'
+  kids_born_count: number
+  male_kids_count: number
+  female_kids_count: number
+  stillborn_count: number
+  notes?: string | null
+  is_sample: boolean
+  created_at: string
+}
+
+export interface BreedingFemaleMonitor {
+  goat_id: number
+  goat_code: string
+  name?: string | null
+  species: 'Goat' | 'Sheep'
+  breed: string
+  age_group: string
+  purpose: string
+  is_for_sale: boolean
+  sale_status: string
+  health_status: string
+  current_weight_kg: number
+  cage_number?: string | null
+  season_name?: string | null
+  deliveries_this_year: number
+  yearly_target: number
+  total_deliveries: number
+  total_kids_born: number
+  total_male_kids: number
+  total_female_kids: number
+  last_delivery_date?: string | null
+  active_breeding_id?: number | null
+  active_breeding_code?: string | null
+  active_mating_date?: string | null
+  expected_due_date?: string | null
+  days_until_due?: number | null
+  next_recommended_breeding_date?: string | null
+  monitoring_status: string
+}
+
+export interface BreedingMonitorSummary {
+  total_breeding_females: number
+  goat_females: number
+  sheep_females: number
+  pregnant_count: number
+  due_soon_count: number
+  overdue_breeding_count: number
+  target_met_count: number
+  deliveries_this_year: number
+  kids_born_this_year: number
+  male_kids_this_year: number
+  female_kids_this_year: number
+}
+
+export interface BreedingMonitorResponse {
+  summary: BreedingMonitorSummary
+  females: BreedingFemaleMonitor[]
 }

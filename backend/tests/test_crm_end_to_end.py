@@ -130,10 +130,10 @@ def test_purchase_cage_capacity_weight_and_sales_workflow(client: TestClient):
     assert pdata["payment_status"] == "Paid"
     assert pdata["generated_goat_count"] == 5
 
-    # Fetch generated goats
+    # Fetch generated goats (select sellable Male goats first for weight-to-sale & sales test)
     goats = client.get(f"/api/v1/goats?season_id={season_id}", headers=staff_h).json()["items"]
     assert len(goats) == 5
-    goat_ids = [g["id"] for g in goats]
+    goat_ids = [g["id"] for g in goats if g["is_for_sale"]] + [g["id"] for g in goats if not g["is_for_sale"]]
 
     # 3. Cage capacity check: adding another goat to full Cage 1 fails without override, succeeds with Admin override
     over_fail = client.post(
