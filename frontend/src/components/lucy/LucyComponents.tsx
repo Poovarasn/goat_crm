@@ -19,10 +19,20 @@ import {
 } from 'lucide-react'
 import api from '@/services/api/client'
 import { formatINR } from '@/lib/utils'
-import { useLucy, type LucyMessage } from '@/contexts/LucyContext'
+import { useLucy, type LucyMessage, type LucyQuickEntity } from '@/contexts/LucyContext'
+import { LucyQuickAddForm } from '@/components/lucy/LucyQuickAddForm'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+
+const QUICK_ADD_ITEMS: { entity: LucyQuickEntity; label: string }[] = [
+  { entity: 'goat', label: '+ Goat / Sheep' },
+  { entity: 'expense', label: '+ Expense' },
+  { entity: 'weight', label: '+ Weight' },
+  { entity: 'medical', label: '+ Health / Vaccine' },
+  { entity: 'customer', label: '+ Customer' },
+  { entity: 'reminder', label: '+ Reminder' },
+]
 
 export function LucyOrb({ size = 36 }: { size?: number }) {
   return (
@@ -202,6 +212,8 @@ function LucyMessageCard({
             </div>
           )}
 
+          {msg.draft_action && <LucyQuickAddForm action={msg.draft_action} />}
+
           {msg.links && msg.links.length > 0 && (
             <div className="flex flex-wrap gap-1.5 pt-1">
               {msg.links.map((l, idx) => (
@@ -240,7 +252,7 @@ function LucyMessageCard({
 
 export function LucyChatView({ wide = false }: { wide?: boolean }) {
   const navigate = useNavigate()
-  const { messages, sending, error, sendToLucy, setPanelOpen } = useLucy()
+  const { messages, sending, error, sendToLucy, openQuickAdd, setPanelOpen } = useLucy()
   const [draft, setDraft] = useState('')
   const [page, setPage] = useState(0)
   const scrollerRef = useRef<HTMLDivElement>(null)
@@ -334,6 +346,24 @@ export function LucyChatView({ wide = false }: { wide?: boolean }) {
                 </div>
               </div>
             )}
+
+            <div className="w-full space-y-2 text-left">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Quick Add via Lucy
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {QUICK_ADD_ITEMS.map((item) => (
+                  <button
+                    key={item.entity}
+                    type="button"
+                    onClick={() => openQuickAdd(item.entity, !wide)}
+                    className="rounded-lg border border-indigo-500/30 bg-indigo-500/5 px-2.5 py-1.5 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-500/15 transition-colors"
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         ) : (
           <div className={`mx-auto space-y-4 ${wide ? 'max-w-3xl' : ''}`}>
@@ -415,7 +445,7 @@ export function LucySidePanel() {
 
 export function LucyDashboardSection() {
   const navigate = useNavigate()
-  const { sendToLucy } = useLucy()
+  const { sendToLucy, openQuickAdd } = useLucy()
   const [quickPrompt, setQuickPrompt] = useState('')
   const [page, setPage] = useState(0)
 
@@ -476,13 +506,29 @@ export function LucyDashboardSection() {
             <input
               value={quickPrompt}
               onChange={(e) => setQuickPrompt(e.target.value)}
-              placeholder="Ask Lucy anything (e.g., 'Which goats are ready for sale?', 'Show overdue vaccines', 'Profit summary')..."
+              placeholder="Ask Lucy or add records (e.g. 'Add ₹1500 feed expense', 'Add male Boer goat 18 kg', 'Which goats are ready?')..."
               className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
             />
             <Button type="submit" size="sm" disabled={!quickPrompt.trim()} className="h-8 bg-indigo-600 hover:bg-indigo-700 text-white">
               Ask Lucy
             </Button>
           </form>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mr-1">
+              Quick Add:
+            </span>
+            {QUICK_ADD_ITEMS.map((item) => (
+              <button
+                key={item.entity}
+                type="button"
+                onClick={() => openQuickAdd(item.entity, true)}
+                className="rounded-lg border border-indigo-500/30 bg-indigo-500/5 px-2.5 py-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-500/15 transition-colors"
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
 
           {shown.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">

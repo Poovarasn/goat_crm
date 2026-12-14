@@ -20,6 +20,14 @@ export interface LucyLink {
   route: string
 }
 
+export type LucyQuickEntity = 'goat' | 'expense' | 'weight' | 'medical' | 'customer' | 'reminder'
+
+export interface LucyDraftAction {
+  entity: LucyQuickEntity
+  title: string
+  prefill?: Record<string, any>
+}
+
 export interface LucyMessage {
   id: number | string
   role: 'user' | 'lucy'
@@ -28,6 +36,7 @@ export interface LucyMessage {
   rows?: LucyRow[]
   followups?: string[]
   links?: LucyLink[]
+  draft_action?: LucyDraftAction | null
   created_at?: string
 }
 
@@ -39,6 +48,7 @@ interface LucyContextValue {
   sending: boolean
   error: string | null
   sendToLucy: (text: string, openPanel?: boolean) => Promise<void>
+  openQuickAdd: (entity: LucyQuickEntity, openPanel?: boolean) => void
   loadConversation: (id: number) => Promise<void>
   newChat: () => void
 }
@@ -96,6 +106,32 @@ export function LucyProvider({ children }: { children: React.ReactNode }) {
     [conversationId, qc, sending],
   )
 
+  const openQuickAdd = useCallback((entity: LucyQuickEntity, openPanel = true) => {
+    const titles: Record<LucyQuickEntity, string> = {
+      goat: 'Add New Goat / Sheep',
+      expense: 'Add New Expense',
+      weight: 'Log Weight Record',
+      medical: 'Add Health / Vaccination Record',
+      customer: 'Add New Customer',
+      reminder: 'Create Farm Reminder',
+    }
+    if (openPanel) setPanelOpen(true)
+    setError(null)
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `qa-${Date.now()}`,
+        role: 'lucy',
+        content: `Fill in the **${titles[entity]}** fields below and click **Save** to add it directly to your CRM.`,
+        draft_action: {
+          entity,
+          title: titles[entity],
+          prefill: {},
+        },
+      },
+    ])
+  }, [])
+
   return (
     <LucyContext.Provider
       value={{
@@ -106,6 +142,7 @@ export function LucyProvider({ children }: { children: React.ReactNode }) {
         sending,
         error,
         sendToLucy,
+        openQuickAdd,
         loadConversation,
         newChat,
       }}

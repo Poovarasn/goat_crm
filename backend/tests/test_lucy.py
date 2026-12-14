@@ -34,3 +34,19 @@ def test_lucy_endpoints():
         assert chat_data["conversation_id"] > 0
         assert chat_data["message"]["role"] == "lucy"
         assert len(chat_data["message"]["content"]) > 10
+
+        opts_res = client.get("/api/v1/lucy/form-options", headers=headers)
+        assert opts_res.status_code == 200
+        opts_data = opts_res.json()
+        assert "seasons" in opts_data and "cages" in opts_data and "goats" in opts_data
+
+        create_res = client.post(
+            "/api/v1/lucy/chat",
+            json={"message": "Add 1500 feed expense today"},
+            headers=headers,
+        )
+        assert create_res.status_code == 200
+        draft = create_res.json()["message"]["draft_action"]
+        assert draft["entity"] == "expense"
+        assert draft["prefill"]["amount"] == 1500.0
+        assert draft["prefill"]["category"] == "Feed expenses"

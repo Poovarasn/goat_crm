@@ -9,7 +9,12 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.security import get_current_user
 from app.models.entities import LucyConversation, LucyMessage, User
-from app.services.lucy_ai import answer_lucy_question, build_lucy_home, build_lucy_insights
+from app.services.lucy_ai import (
+    answer_lucy_question,
+    build_lucy_form_options,
+    build_lucy_home,
+    build_lucy_insights,
+)
 
 router = APIRouter(prefix="/lucy", tags=["Lucy AI"])
 
@@ -42,6 +47,14 @@ def get_lucy_insights(
     _user: User = Depends(get_current_user),
 ):
     return build_lucy_insights(db)
+
+
+@router.get("/form-options")
+def get_lucy_form_options(
+    db: Session = Depends(get_db),
+    _user: User = Depends(get_current_user),
+):
+    return build_lucy_form_options(db)
 
 
 @router.get("/conversations")
@@ -114,6 +127,7 @@ def get_conversation(
                 "rows": meta.get("rows", []),
                 "followups": meta.get("followups", []),
                 "links": meta.get("links", []),
+                "draft_action": meta.get("draft_action"),
                 "created_at": m.created_at.isoformat(),
             }
         )
@@ -215,6 +229,7 @@ def chat_with_lucy(
         "rows": reply.get("rows", []),
         "followups": reply.get("followups", []),
         "links": reply.get("links", []),
+        "draft_action": reply.get("draft_action"),
     }
     lucy_msg = LucyMessage(
         conversation_id=conv.id,
@@ -237,6 +252,7 @@ def chat_with_lucy(
             "rows": meta["rows"],
             "followups": meta["followups"],
             "links": meta["links"],
+            "draft_action": meta["draft_action"],
             "created_at": lucy_msg.created_at.isoformat(),
         },
     }

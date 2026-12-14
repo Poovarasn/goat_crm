@@ -14,6 +14,7 @@ from app.models.entities import (
     Expense,
     Farm,
     Goat,
+    MedicalCategory,
     MedicalRecord,
     Purchase,
     Reminder,
@@ -315,10 +316,221 @@ def build_lucy_insights(db: Session) -> dict[str, Any]:
     }
 
 
+def build_lucy_form_options(db: Session) -> dict[str, Any]:
+    seasons = db.query(Season).order_by(Season.id.desc()).all()
+    cages = db.query(Cage).order_by(Cage.cage_number.asc()).all()
+    suppliers = db.query(Supplier).order_by(Supplier.name.asc()).all()
+    med_cats = db.query(MedicalCategory).order_by(MedicalCategory.id.asc()).all()
+    live_goats = (
+        db.query(Goat)
+        .filter(Goat.death_status.is_(False), Goat.sale_status != "Sold")
+        .order_by(Goat.goat_code.asc())
+        .all()
+    )
+    return {
+        "seasons": [{"id": s.id, "name": s.name} for s in seasons],
+        "cages": [{"id": c.id, "label": f"{c.cage_number} ({c.name})"} for c in cages],
+        "suppliers": [{"id": s.id, "name": s.name} for s in suppliers],
+        "medical_categories": [{"id": m.id, "name": m.name} for m in med_cats],
+        "goats": [
+            {
+                "id": g.id,
+                "goat_code": g.goat_code,
+                "breed": g.breed,
+                "species": g.species,
+                "current_weight_kg": g.current_weight_kg,
+            }
+            for g in live_goats
+        ],
+    }
+
+
+def _try_extract_create_action(db: Session, q: str) -> Optional[dict[str, Any]]:
+    ql = q.lower()
+    is_create = any(
+        re.search(rf"\b{v}\b", ql)
+        for v in ["add", "create", "new", "record", "log", "register", "schedule", "remind"]
+    )
+    if not is_create:
+        return None
+
+    today_str = date.today().isoformat()
+
+    # 1. Expense
+    if any(k in ql for k in ["expense", "spent", "cost", "feed", "bill", "paid"]):
+        amt_match = re.search(r"(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)", ql)
+        amount = float(amt_match.group(1)) if amt_match else ""
+        category = "Other"
+        if "feed" in ql:
+            category = "Feed expenses"
+        elif "vaccin" in ql:
+            category = "Vaccination expenses"
+        elif "deworm" in ql:
+            category = "Deworming expenses"
+        elif "liver" in ql:
+            category = "Liver tonic expenses"
+        elif any(w in ql for w in ["vet", "doctor", "medical", "medicine"]):
+            category = "Veterinary expenses"
+        elif "transport" in ql:
+            category = "Transport"
+        elif "labor" in ql or "salary" in ql:
+            category = "Labor"
+        return {
+            "chat_type": "task",
+            "answer": "I've prepared the **Add Expense** form with the details I found. Review or fill in any remaining fields and click **Save**.",
+            "metrics": [],
+            "rows": [],
+            "followups": ["Show profit, revenue, and expense summary"],
+            "links": [{"label": "Open Expenses Page", "route": "/expenses"}],
+            "draft_action": {
+                "entity": "expense",
+                "title": "Add New Expense",
+                "prefill": {
+                    "expense_date": today_str,
+                    "category": category,
+                    "amount": amount,
+                    "description": q[:120],
+                    "payment_method": "Cash",
+                },
+            },
+        }
+
+    # 2. Weight record
+    if "weight" in ql or "kg" in ql and any(k in ql for k in ["log", "record", "add", "update"]):
+        wt_match = re.search(r"(\d+(?:\.\d{1,2})?)\s*kg", ql)
+        code_match = re.search(r"\b([A-Za-z]{1,4}-\d{1,5})\b", q)
+        goat_id = ""
+        if code_match:
+            g = db.query(Goat).filter(func.upper(Goat.goat_code) == code_match.group(1).upper()).first()
+            if g:
+                goat_id = g.id
+        return {
+            "chat_type": "task",
+            "answer": "I've opened the **Add Weight Record** form. Select the animal if needed and confirm the weight.",
+            "metrics": [],
+            "rows": [],
+            "followups": ["What are the top weight gainers?"],
+            "links": [{"label": "Open Weight Management", "route": "/weights"}],
+            "draft_action": {
+                "entity": "weight",
+                "title": "Log Weight Record",
+                "prefill": {
+                    "goat_id": goat_id,
+                    "measurement_date": today_str,
+                    "current_weight_kg": float(wt_match.group(1)) if wt_match else "",
+                },
+            },
+        }
+
+    # 3. Medical / Vaccination
+    if any(k in ql for k in ["vaccin", "medical", "deworm", "treatment", "medicine", "ppr", "fmd"]):
+        cats = db.query(MedicalCategory).all()
+        cat_id = cats[0].id if cats else ""
+        for c in cats:
+            if c.name.lower().split()[0] in ql:
+                cat_id = c.id
+                break
+        med_name = "PPR Vaccine" if "ppr" in ql else "Deworming Dose" if "deworm" in ql else ""
+        return {
+            "chat_type": "task",
+            "answer": "I've opened the **Add Health / Vaccination** form. Fill in the medicine details and click **Save**.",
+            "metrics": [],
+            "rows": [],
+            "followups": ["What vaccinations or treatments are overdue?"],
+            "links": [{"label": "Open Health Page", "route": "/health"}],
+            "draft_action": {
+                "entity": "medical",
+                "title": "Add Health / Vaccination Record",
+                "prefill": {
+                    "category_id": cat_id,
+                    "medicine_name": med_name,
+                    "administered_date": today_str,
+                    "status": "Scheduled",
+                },
+            },
+        }
+
+    # 4. Customer
+    if "customer" in ql or "buyer" in ql or "client" in ql:
+        phone_match = re.search(r"(\+?\d[\d\-\s]{8,14}\d)", q)
+        return {
+            "chat_type": "task",
+            "answer": "I've opened the **Add Customer** form. Complete the contact details and click **Save**.",
+            "metrics": [],
+            "rows": [],
+            "followups": ["Which customers have pending dues?"],
+            "links": [{"label": "Open Customers Page", "route": "/customers"}],
+            "draft_action": {
+                "entity": "customer",
+                "title": "Add New Customer",
+                "prefill": {
+                    "phone": phone_match.group(1).strip() if phone_match else "",
+                },
+            },
+        }
+
+    # 5. Reminder
+    if "remind" in ql:
+        return {
+            "chat_type": "task",
+            "answer": "I've opened the **Add Reminder** form. Set the title and due date, then click **Save**.",
+            "metrics": [],
+            "rows": [],
+            "followups": ["What vaccinations or treatments are overdue?"],
+            "links": [{"label": "Open Notifications", "route": "/notifications"}],
+            "draft_action": {
+                "entity": "reminder",
+                "title": "Create Farm Reminder",
+                "prefill": {
+                    "title": q[:120],
+                    "reminder_type": "general",
+                    "due_date": today_str,
+                    "remind_on_date": today_str,
+                    "send_email": True,
+                },
+            },
+        }
+
+    # 6. Goat / Sheep
+    if any(k in ql for k in ["goat", "sheep", "kid", "animal", "doe", "buck"]):
+        species = "Sheep" if "sheep" in ql else "Goat"
+        gender = "Female" if any(w in ql for w in ["female", "doe"]) else "Male"
+        wt_match = re.search(r"(\d+(?:\.\d{1,2})?)\s*kg", ql)
+        return {
+            "chat_type": "task",
+            "answer": f"I've opened the **Add {species}** form with your details pre-filled. Review all fields and click **Save**.",
+            "metrics": [],
+            "rows": [],
+            "followups": ["How many live goats & sheep do we have?"],
+            "links": [{"label": "Open Goat Management", "route": "/goats"}],
+            "draft_action": {
+                "entity": "goat",
+                "title": f"Add New {species}",
+                "prefill": {
+                    "species": species,
+                    "gender": gender,
+                    "purpose": "Breeding" if gender == "Female" and "breed" in ql else "Sale",
+                    "age_group": "Mature" if "mature" in ql else "Kid",
+                    "initial_weight_kg": float(wt_match.group(1)) if wt_match else 12.0,
+                    "target_weight_kg": 25.0,
+                    "purchase_date": today_str,
+                    "health_status": "Healthy",
+                },
+            },
+        }
+
+    return None
+
+
 def answer_lucy_question(db: Session, _user: User, question: str) -> dict[str, Any]:
     q = question.strip()
     ql = q.lower()
     today = date.today()
+
+    # 0. Check if user wants to add/create a record via Lucy
+    create_reply = _try_extract_create_action(db, q)
+    if create_reply:
+        return create_reply
 
     # 1. Check specific goat/sheep code lookup (e.g., GF-001, GT-12, etc.)
     code_match = re.search(r"\b([A-Za-z]{1,4}-\d{1,5})\b", q)
