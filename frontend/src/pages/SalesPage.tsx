@@ -16,6 +16,7 @@ export function SalesPage() {
   const [open, setOpen] = useState(false)
   const [selectedGoatIds, setSelectedGoatIds] = useState<number[]>([])
   const [goatFilter, setGoatFilter] = useState('')
+  const [speciesFilter, setSpeciesFilter] = useState<'All' | 'Goat' | 'Sheep'>('All')
   const [discountPercent, setDiscountPercent] = useState('0')
   const [manualPrice, setManualPrice] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
@@ -123,6 +124,9 @@ export function SalesPage() {
   const computedNetTotal = Math.max(0, Math.round((computedSubtotal - discountNum + transportNum) * 100) / 100)
 
   const filteredGoats = allGoatsList.filter((g) => {
+    if (form.season_id && g.season_id !== Number(form.season_id)) return false
+    if (form.cage_id && g.current_cage_id !== Number(form.cage_id)) return false
+    if (speciesFilter !== 'All' && g.species !== speciesFilter) return false
     const q = goatFilter.trim().toLowerCase()
     if (!q) return true
     return (
@@ -419,16 +423,27 @@ export function SalesPage() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <Label>
                 Select Livestock for Sale ({selectedGoatIds.length} selected · {totalSelectedWeightKg.toFixed(1)} kg) —{' '}
-                <span className="text-xs font-normal text-muted-foreground">Breeding females excluded</span>
+                <span className="text-xs font-normal text-muted-foreground">Showing {filteredGoats.length} animals</span>
               </Label>
-              <div className="relative w-full sm:w-64">
-                <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
-                <Input
-                  value={goatFilter}
-                  onChange={(e) => setGoatFilter(e.target.value)}
-                  placeholder="Filter by goat number or name..."
-                  className="pl-8 h-8 text-xs"
-                />
+              <div className="flex flex-wrap items-center gap-2">
+                <SelectField
+                  value={speciesFilter}
+                  onChange={(e) => setSpeciesFilter(e.target.value as 'All' | 'Goat' | 'Sheep')}
+                  className="h-8 w-28 text-xs"
+                >
+                  <option value="All">All Species</option>
+                  <option value="Goat">Goat</option>
+                  <option value="Sheep">Sheep</option>
+                </SelectField>
+                <div className="relative w-full sm:w-56">
+                  <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
+                  <Input
+                    value={goatFilter}
+                    onChange={(e) => setGoatFilter(e.target.value)}
+                    placeholder="Filter by goat number or name..."
+                    className="pl-8 h-8 text-xs"
+                  />
+                </div>
               </div>
             </div>
 
