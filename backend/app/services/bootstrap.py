@@ -33,6 +33,14 @@ DEFAULT_SETTINGS = [
     ("whatsapp_business_account_id", "", "whatsapp", "WhatsApp Business Account ID"),
     ("whatsapp_phone_number_id", "", "whatsapp", "WhatsApp Cloud API Phone Number ID"),
     ("whatsapp_default_country_code", "91", "whatsapp", "Default country code for click-to-chat fallback"),
+    ("price_per_kg_goat_kid", "550", "pricing", "Default sale price per kg (INR) for Goat Kid"),
+    ("price_per_kg_goat_mature", "500", "pricing", "Default sale price per kg (INR) for Goat Mature"),
+    ("price_per_kg_sheep_kid", "520", "pricing", "Default sale price per kg (INR) for Sheep Kid"),
+    ("price_per_kg_sheep_mature", "480", "pricing", "Default sale price per kg (INR) for Sheep Mature"),
+    ("price_per_animal_goat_kid", "9000", "pricing", "Default sale price per animal (INR) for Goat Kid"),
+    ("price_per_animal_goat_mature", "12000", "pricing", "Default sale price per animal (INR) for Goat Mature"),
+    ("price_per_animal_sheep_kid", "8500", "pricing", "Default sale price per animal (INR) for Sheep Kid"),
+    ("price_per_animal_sheep_mature", "11500", "pricing", "Default sale price per animal (INR) for Sheep Mature"),
 ]
 
 

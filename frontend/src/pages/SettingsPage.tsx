@@ -42,6 +42,17 @@ export function SettingsPage() {
     whatsapp_default_country_code: '91',
   })
 
+  const [pricingForm, setPricingForm] = useState({
+    price_per_kg_goat_kid: '550',
+    price_per_kg_goat_mature: '500',
+    price_per_kg_sheep_kid: '520',
+    price_per_kg_sheep_mature: '480',
+    price_per_animal_goat_kid: '9000',
+    price_per_animal_goat_mature: '12000',
+    price_per_animal_sheep_kid: '8500',
+    price_per_animal_sheep_mature: '11500',
+  })
+
   const [testEmail, setTestEmail] = useState('')
 
   const { data: farm } = useQuery({
@@ -82,6 +93,17 @@ export function SettingsPage() {
         reminder_offsets_days: map.reminder_offsets_days || prev.reminder_offsets_days,
         reminder_recipients: map.reminder_recipients || prev.reminder_recipients,
         whatsapp_default_country_code: map.whatsapp_default_country_code || prev.whatsapp_default_country_code,
+      }))
+      setPricingForm((prev) => ({
+        ...prev,
+        price_per_kg_goat_kid: map.price_per_kg_goat_kid || prev.price_per_kg_goat_kid,
+        price_per_kg_goat_mature: map.price_per_kg_goat_mature || prev.price_per_kg_goat_mature,
+        price_per_kg_sheep_kid: map.price_per_kg_sheep_kid || prev.price_per_kg_sheep_kid,
+        price_per_kg_sheep_mature: map.price_per_kg_sheep_mature || prev.price_per_kg_sheep_mature,
+        price_per_animal_goat_kid: map.price_per_animal_goat_kid || prev.price_per_animal_goat_kid,
+        price_per_animal_goat_mature: map.price_per_animal_goat_mature || prev.price_per_animal_goat_mature,
+        price_per_animal_sheep_kid: map.price_per_animal_sheep_kid || prev.price_per_animal_sheep_kid,
+        price_per_animal_sheep_mature: map.price_per_animal_sheep_mature || prev.price_per_animal_sheep_mature,
       }))
     }
   }, [settingsRows])
@@ -132,6 +154,25 @@ export function SettingsPage() {
       qc.invalidateQueries({ queryKey: ['google-status'] })
     },
     onError: (err: any) => setErrorMsg(err.response?.data?.detail || 'Failed to save settings.'),
+  })
+
+  const savePricing = useMutation({
+    mutationFn: async () => {
+      const payload = Object.entries(pricingForm).map(([key, value]) => ({
+        key,
+        value: String(value || '0'),
+        is_secret: false,
+        category: 'pricing',
+      }))
+      return (await api.put('/settings', payload)).data
+    },
+    onSuccess: () => {
+      setErrorMsg(null)
+      setFeedback('Default Goat & Sheep sale prices saved.')
+      qc.invalidateQueries({ queryKey: ['app-settings'] })
+      qc.invalidateQueries({ queryKey: ['pricing-defaults'] })
+    },
+    onError: (err: any) => setErrorMsg(err.response?.data?.detail || 'Failed to save pricing defaults.'),
   })
 
   const connectGmail = async () => {
@@ -191,9 +232,71 @@ export function SettingsPage() {
       <Tabs defaultValue="farm">
         <TabsList>
           <TabsTrigger value="farm">Farm &amp; Billing</TabsTrigger>
+          <TabsTrigger value="pricing">Default Sale Pricing</TabsTrigger>
           <TabsTrigger value="integrations">Google, Gmail &amp; Meta OAuth</TabsTrigger>
           <TabsTrigger value="sample">Sample Data</TabsTrigger>
         </TabsList>
+
+        <TabsContent value="pricing">
+          <Card>
+            <CardHeader>
+              <CardTitle>Default Sale Pricing (Goat &amp; Sheep by Age)</CardTitle>
+              <CardDescription>
+                These default rates auto-fill in Create Goat Sale based on the selected species (Goat / Sheep) and age group (Kid / Mature).
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              <div>
+                <h3 className="text-sm font-semibold mb-3">Default Price per Kilogram (INR / kg)</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div>
+                    <Label>Goat — Kid (INR / kg)</Label>
+                    <Input type="number" step="1" min="0" value={pricingForm.price_per_kg_goat_kid} onChange={(e) => setPricingForm({ ...pricingForm, price_per_kg_goat_kid: e.target.value })} />
+                  </div>
+                  <div>
+                    <Label>Goat — Mature (INR / kg)</Label>
+                    <Input type="number" step="1" min="0" value={pricingForm.price_per_kg_goat_mature} onChange={(e) => setPricingForm({ ...pricingForm, price_per_kg_goat_mature: e.target.value })} />
+                  </div>
+                  <div>
+                    <Label>Sheep — Kid (INR / kg)</Label>
+                    <Input type="number" step="1" min="0" value={pricingForm.price_per_kg_sheep_kid} onChange={(e) => setPricingForm({ ...pricingForm, price_per_kg_sheep_kid: e.target.value })} />
+                  </div>
+                  <div>
+                    <Label>Sheep — Mature (INR / kg)</Label>
+                    <Input type="number" step="1" min="0" value={pricingForm.price_per_kg_sheep_mature} onChange={(e) => setPricingForm({ ...pricingForm, price_per_kg_sheep_mature: e.target.value })} />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <h3 className="text-sm font-semibold mb-3">Default Price per Animal (INR / head)</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div>
+                    <Label>Goat — Kid (INR)</Label>
+                    <Input type="number" step="1" min="0" value={pricingForm.price_per_animal_goat_kid} onChange={(e) => setPricingForm({ ...pricingForm, price_per_animal_goat_kid: e.target.value })} />
+                  </div>
+                  <div>
+                    <Label>Goat — Mature (INR)</Label>
+                    <Input type="number" step="1" min="0" value={pricingForm.price_per_animal_goat_mature} onChange={(e) => setPricingForm({ ...pricingForm, price_per_animal_goat_mature: e.target.value })} />
+                  </div>
+                  <div>
+                    <Label>Sheep — Kid (INR)</Label>
+                    <Input type="number" step="1" min="0" value={pricingForm.price_per_animal_sheep_kid} onChange={(e) => setPricingForm({ ...pricingForm, price_per_animal_sheep_kid: e.target.value })} />
+                  </div>
+                  <div>
+                    <Label>Sheep — Mature (INR)</Label>
+                    <Input type="number" step="1" min="0" value={pricingForm.price_per_animal_sheep_mature} onChange={(e) => setPricingForm({ ...pricingForm, price_per_animal_sheep_mature: e.target.value })} />
+                  </div>
+                </div>
+              </div>
+
+              <Button onClick={() => savePricing.mutate()} disabled={savePricing.isPending}>
+                <Save className="h-4 w-4" />
+                {savePricing.isPending ? 'Saving...' : 'Save Default Pricing'}
+              </Button>
+            </CardContent>
+          </Card>
+        </TabsContent>
 
         <TabsContent value="farm">
           <Card>

@@ -65,6 +65,28 @@ def upload_farm_logo(
     return {"logo_path": farm.logo_path}
 
 
+@router.get("/settings/pricing-defaults")
+def get_pricing_defaults(db: Session = Depends(get_db), _user: User = Depends(get_current_user)):
+    keys = {
+        "price_per_kg_goat_kid": 550.0,
+        "price_per_kg_goat_mature": 500.0,
+        "price_per_kg_sheep_kid": 520.0,
+        "price_per_kg_sheep_mature": 480.0,
+        "price_per_animal_goat_kid": 9000.0,
+        "price_per_animal_goat_mature": 12000.0,
+        "price_per_animal_sheep_kid": 8500.0,
+        "price_per_animal_sheep_mature": 11500.0,
+    }
+    rows = db.query(ApplicationSetting).filter(ApplicationSetting.key.in_(list(keys.keys()))).all()
+    for r in rows:
+        try:
+            if r.value is not None and str(r.value).strip() != "":
+                keys[r.key] = float(r.value)
+        except ValueError:
+            pass
+    return keys
+
+
 @router.get("/settings")
 def list_settings(db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
     rows = db.query(ApplicationSetting).order_by(ApplicationSetting.category.asc(), ApplicationSetting.key.asc()).all()

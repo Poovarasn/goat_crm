@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FileDown, Plus, Search } from 'lucide-react'
 import api from '@/services/api/client'
@@ -17,6 +17,7 @@ export function SalesPage() {
   const [selectedGoatIds, setSelectedGoatIds] = useState<number[]>([])
   const [goatFilter, setGoatFilter] = useState('')
   const [discountPercent, setDiscountPercent] = useState('0')
+  const [manualPrice, setManualPrice] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
 
@@ -59,6 +60,10 @@ export function SalesPage() {
     queryKey: ['goats-available-sale'],
     queryFn: async () => (await api.get('/goats?include_sold=false&for_sale_only=true&page_size=200')).data,
   })
+  const { data: pricingDefaults } = useQuery<Record<string, number>>({
+    queryKey: ['pricing-defaults'],
+    queryFn: async () => (await api.get('/settings/pricing-defaults')).data,
+  })
 
   const toggleGoat = (id: number) => {
     setSelectedGoatIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
@@ -66,6 +71,43 @@ export function SalesPage() {
 
   const allGoatsList = availableGoats?.items || []
   const selectedGoats = allGoatsList.filter((g) => selectedGoatIds.includes(g.id))
+
+  const getSuggestedUnitPrice = (method: string, goatsSel: Goat[]): number | null => {
+    if (!pricingDefaults) return null
+    if (method !== 'per_kg' && method !== 'per_goat') return null
+    const prefix = method === 'per_kg' ? 'price_per_kg' : 'price_per_animal'
+    if (goatsSel.length === 0) {
+      return pricingDefaults[`${prefix}_goat_mature`] ?? null
+    }
+    if (method === 'per_kg') {
+      let totalW = 0
+      let weightedSum = 0
+      for (const g of goatsSel) {
+        const sp = g.species === 'Sheep' ? 'sheep' : 'goat'
+        const age = g.age_group === 'Kid' ? 'kid' : 'mature'
+        const rate = pricingDefaults[`${prefix}_${sp}_${age}`] ?? 500
+        const w = g.current_weight_kg || 1
+        totalW += w
+        weightedSum += rate * w
+      }
+      return totalW > 0 ? Math.round((weightedSum / totalW) * 100) / 100 : null
+    }
+    let sum = 0
+    for (const g of goatsSel) {
+      const sp = g.species === 'Sheep' ? 'sheep' : 'goat'
+      const age = g.age_group === 'Kid' ? 'kid' : 'mature'
+      sum += pricingDefaults[`${prefix}_${sp}_${age}`] ?? 12000
+    }
+    return Math.round((sum / goatsSel.length) * 100) / 100
+  }
+
+  useEffect(() => {
+    if (manualPrice) return
+    const suggested = getSuggestedUnitPrice(form.pricing_method, selectedGoats)
+    if (suggested !== null) {
+      setForm((prev) => ({ ...prev, unit_price: String(suggested) }))
+    }
+  }, [form.pricing_method, selectedGoatIds, pricingDefaults, manualPrice])
   const totalSelectedWeightKg = selectedGoats.reduce((sum, g) => sum + (g.current_weight_kg || 0), 0)
   const unitPriceNum = Number(form.unit_price || 0)
   const computedSubtotal =
@@ -245,7 +287,13 @@ export function SalesPage() {
             )}
             <div>
               <Label>Pricing Method</Label>
-              <SelectField value={form.pricing_method} onChange={(e) => setForm({ ...form, pricing_method: e.target.value })}>
+              <SelectField
+                value={form.pricing_method}
+                onChange={(e) => {
+                  setManualPrice(false)
+                  setForm({ ...form, pricing_method: e.target.value })
+                }}
+              >
                 <option value="per_goat">Per Goat</option>
                 <option value="per_kg">Per Kilogram (kg)</option>
                 <option value="per_cage">Per Cage</option>
@@ -272,7 +320,28 @@ export function SalesPage() {
                       ? 'Price per cage (INR)'
                       : 'Price per goat (INR)'}
                 </Label>
-                <Input type="number" value={form.unit_price} onChange={(e) => setForm({ ...form, unit_price: e.target.value })} />
+                <Input
+                  type="number"
+                  value={form.unit_price}
+                  onChange={(e) => {
+                    setManualPrice(true)
+                    setForm({ ...form, unit_price: e.target.value })
+                  }}
+                />
+                {(form.pricing_method === 'per_kg' || form.pricing_method === 'per_goat') && (
+                  <div className="mt-0.5 flex items-center justify-between text-[11px] text-muted-foreground">
+                    <span>{manualPrice ? 'Custom override' : 'Auto from Settings (Species & Age)'}</span>
+                    {manualPrice && (
+                      <button
+                        type="button"
+                        onClick={() => setManualPrice(false)}
+                        className="text-primary hover:underline"
+                      >
+                        Reset to Settings
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
             <div>
