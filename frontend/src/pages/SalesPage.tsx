@@ -17,6 +17,8 @@ export function SalesPage() {
   const [selectedGoatIds, setSelectedGoatIds] = useState<number[]>([])
   const [goatFilter, setGoatFilter] = useState('')
   const [speciesFilter, setSpeciesFilter] = useState<'All' | 'Goat' | 'Sheep'>('All')
+  const [minWeight, setMinWeight] = useState('')
+  const [maxWeight, setMaxWeight] = useState('')
   const [discountPercent, setDiscountPercent] = useState('0')
   const [manualPrice, setManualPrice] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
@@ -127,6 +129,9 @@ export function SalesPage() {
     if (form.season_id && g.season_id !== Number(form.season_id)) return false
     if (form.cage_id && g.current_cage_id !== Number(form.cage_id)) return false
     if (speciesFilter !== 'All' && g.species !== speciesFilter) return false
+    const w = g.current_weight_kg || 0
+    if (minWeight !== '' && w < Number(minWeight)) return false
+    if (maxWeight !== '' && w > Number(maxWeight)) return false
     const q = goatFilter.trim().toLowerCase()
     if (!q) return true
     return (
@@ -425,22 +430,40 @@ export function SalesPage() {
                 Select Livestock for Sale ({selectedGoatIds.length} selected · {totalSelectedWeightKg.toFixed(1)} kg){' '}
                 <span className="text-xs font-normal text-muted-foreground">({filteredGoats.length} shown)</span>
               </Label>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <SelectField
                   value={speciesFilter}
                   onChange={(e) => setSpeciesFilter(e.target.value as 'All' | 'Goat' | 'Sheep')}
-                  className="h-9 w-32 text-xs"
+                  className="h-9 w-28 text-xs"
                 >
                   <option value="All">All Species</option>
                   <option value="Goat">Goat</option>
                   <option value="Sheep">Sheep</option>
                 </SelectField>
-                <div className="relative w-56">
+                <Input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  value={minWeight}
+                  onChange={(e) => setMinWeight(e.target.value)}
+                  placeholder="Min kg"
+                  className="h-9 w-20 text-xs"
+                />
+                <Input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  value={maxWeight}
+                  onChange={(e) => setMaxWeight(e.target.value)}
+                  placeholder="Max kg"
+                  className="h-9 w-20 text-xs"
+                />
+                <div className="relative w-44">
                   <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
                   <Input
                     value={goatFilter}
                     onChange={(e) => setGoatFilter(e.target.value)}
-                    placeholder="Filter number or name..."
+                    placeholder="Number or name..."
                     className="pl-8 h-9 text-xs"
                   />
                 </div>
