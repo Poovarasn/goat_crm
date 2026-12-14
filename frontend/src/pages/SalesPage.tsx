@@ -420,28 +420,28 @@ export function SalesPage() {
           </div>
 
           <div className="mt-3 space-y-2">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <Label>
-                Select Livestock for Sale ({selectedGoatIds.length} selected · {totalSelectedWeightKg.toFixed(1)} kg) —{' '}
-                <span className="text-xs font-normal text-muted-foreground">Showing {filteredGoats.length} animals</span>
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
+              <Label className="mb-0 shrink-0">
+                Select Livestock for Sale ({selectedGoatIds.length} selected · {totalSelectedWeightKg.toFixed(1)} kg){' '}
+                <span className="text-xs font-normal text-muted-foreground">({filteredGoats.length} shown)</span>
               </Label>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <SelectField
                   value={speciesFilter}
                   onChange={(e) => setSpeciesFilter(e.target.value as 'All' | 'Goat' | 'Sheep')}
-                  className="h-8 w-28 text-xs"
+                  className="h-9 w-32 text-xs"
                 >
                   <option value="All">All Species</option>
                   <option value="Goat">Goat</option>
                   <option value="Sheep">Sheep</option>
                 </SelectField>
-                <div className="relative w-full sm:w-56">
+                <div className="relative w-56">
                   <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
                   <Input
                     value={goatFilter}
                     onChange={(e) => setGoatFilter(e.target.value)}
-                    placeholder="Filter by goat number or name..."
-                    className="pl-8 h-8 text-xs"
+                    placeholder="Filter number or name..."
+                    className="pl-8 h-9 text-xs"
                   />
                 </div>
               </div>
