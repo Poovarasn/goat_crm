@@ -368,11 +368,22 @@ export function SalesPage() {
               <Label>Cage (optional)</Label>
               <SelectField value={form.cage_id} onChange={(e) => setForm({ ...form, cage_id: e.target.value })}>
                 <option value="">Auto / Mixed</option>
-                {cages.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.cage_number}
-                  </option>
-                ))}
+                {cages.map((c) => {
+                  const cageGoats = allGoatsList.filter(
+                    (g) => g.current_cage_id === c.id && (!form.season_id || g.season_id === Number(form.season_id)),
+                  )
+                  const weights = cageGoats.map((g) => g.current_weight_kg || 0).filter((w) => w > 0)
+                  const wtLabel =
+                    weights.length > 0
+                      ? ` · ${Math.min(...weights).toFixed(1)}–${Math.max(...weights).toFixed(1)} kg (${cageGoats.length})`
+                      : ` (${cageGoats.length})`
+                  return (
+                    <option key={c.id} value={c.id}>
+                      {c.cage_number}
+                      {wtLabel}
+                    </option>
+                  )
+                })}
               </SelectField>
             </div>
             <div>
