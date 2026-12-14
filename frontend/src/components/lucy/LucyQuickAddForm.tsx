@@ -389,6 +389,7 @@ export function LucyQuickAddForm({ action }: { action: LucyDraftAction }) {
   const [saving, setSaving] = useState(false)
   const [savedLog, setSavedLog] = useState<string[]>([])
   const [pasteText, setPasteText] = useState('')
+  const [focusedField, setFocusedField] = useState<string | null>(null)
   const [voiceNote, setVoiceNote] = useState<string | null>(null)
   const [errMsg, setErrMsg] = useState<string | null>(null)
 
@@ -397,11 +398,28 @@ export function LucyQuickAddForm({ action }: { action: LucyDraftAction }) {
   const applySmartFill = (raw: string, sourceLabel: string) => {
     const clean = raw.trim()
     if (!clean) return
-    const patch = parseVoiceToFormFields(action.entity, clean, form)
+    setPasteText(clean)
+    const patch = parseVoiceToFormFields(action.entity, clean, form, focusedField)
+    if (patch.supplier_name) {
+      const existing = opts?.suppliers.find((s) => s.name.toLowerCase() === String(patch.supplier_name).toLowerCase())
+      if (existing) {
+        patch.supplier_id = existing.id
+      } else {
+        patch.supplier_id = ''
+      }
+    }
+    if (patch.customer_name) {
+      const existing = opts?.customers.find((c) => c.name.toLowerCase() === String(patch.customer_name).toLowerCase())
+      if (existing) {
+        patch.customer_id = existing.id
+      } else {
+        patch.customer_id = ''
+      }
+    }
     const keys = Object.keys(patch)
     if (keys.length > 0) {
       setForm((prev) => ({ ...prev, ...patch }))
-      setVoiceNote(`${sourceLabel}: auto-filled ${keys.length} field(s)`)
+      setVoiceNote(`${sourceLabel}: filled ${keys.join(', ')}`)
     } else {
       setVoiceNote(`${sourceLabel}: no matching fields found`)
     }
@@ -564,6 +582,11 @@ export function LucyQuickAddForm({ action }: { action: LucyDraftAction }) {
       )}
 
       <form
+        onFocusCapture={(e) => {
+          const target = e.target as HTMLElement
+          const field = target.getAttribute('data-field')
+          if (field) setFocusedField(field)
+        }}
         onSubmit={(e) => {
           e.preventDefault()
           handleSaveCurrent(false)
@@ -588,7 +611,7 @@ export function LucyQuickAddForm({ action }: { action: LucyDraftAction }) {
             {!form.supplier_id && (
               <div className="sm:col-span-2">
                 <Label>New Supplier Name *</Label>
-                <Input required={!form.supplier_id} value={form.supplier_name} onChange={(e) => setField('supplier_name', e.target.value)} placeholder="Supplier name" />
+                <Input data-field="supplier_name" required={!form.supplier_id} value={form.supplier_name} onChange={(e) => setField('supplier_name', e.target.value)} placeholder="Supplier name" />
               </div>
             )}
             <div>
@@ -600,7 +623,7 @@ export function LucyQuickAddForm({ action }: { action: LucyDraftAction }) {
             </div>
             <div>
               <Label>Breed *</Label>
-              <Input required value={form.breed} onChange={(e) => setField('breed', e.target.value)} placeholder="e.g. Boer" />
+              <Input data-field="breed" required value={form.breed} onChange={(e) => setField('breed', e.target.value)} placeholder="e.g. Boer" />
             </div>
             <div>
               <Label>Quantity *</Label>

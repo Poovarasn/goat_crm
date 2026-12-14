@@ -112,6 +112,7 @@ export function parseVoiceToFormFields(
   entity: LucyQuickEntity,
   transcript: string,
   currentForm: Record<string, any>,
+  focusedField?: string | null,
 ): Record<string, any> {
   const q = transcript.trim()
   const ql = q.toLowerCase()
@@ -171,12 +172,26 @@ export function parseVoiceToFormFields(
     if (paidMatch) patch.amount_paid = Number(paidMatch[1])
     if (paymentMethod) patch.payment_method = paymentMethod
     if (nameMatch) patch.supplier_name = nameMatch[1].trim()
+    else if (
+      Object.keys(patch).length === 0 &&
+      !focusedField &&
+      /^[A-Za-z][A-Za-z\s.]{1,40}$/.test(q)
+    ) {
+      patch.supplier_name = q
+    }
   } else if (entity === 'sale') {
     if (amountVal !== null) patch.unit_price = amountVal
     const advMatch = ql.match(/advance\s*(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)/)
     if (advMatch) patch.advance_received = Number(advMatch[1])
     if (paymentMethod) patch.payment_method = paymentMethod
     if (nameMatch) patch.customer_name = nameMatch[1].trim()
+    else if (
+      Object.keys(patch).length === 0 &&
+      !focusedField &&
+      /^[A-Za-z][A-Za-z\s.]{1,40}$/.test(q)
+    ) {
+      patch.customer_name = q
+    }
     if (/\bper\s*kg\b/.test(ql)) patch.pricing_method = 'per_kg'
     else if (/\bper\s*cage\b/.test(ql)) patch.pricing_method = 'per_cage'
   } else if (entity === 'goat') {
@@ -191,6 +206,13 @@ export function parseVoiceToFormFields(
     if (wtMatch) patch.initial_weight_kg = Number(wtMatch[1])
     if (amountVal !== null) patch.purchase_price = amountVal
     if (nameMatch) patch.name = nameMatch[1].trim()
+    else if (
+      Object.keys(patch).length === 0 &&
+      !focusedField &&
+      /^[A-Za-z][A-Za-z\s.]{1,40}$/.test(q)
+    ) {
+      patch.name = q
+    }
   } else if (entity === 'expense') {
     if (amountVal !== null) {
       patch.amount = amountVal
@@ -308,6 +330,10 @@ export function parseVoiceToFormFields(
   if (kvCap !== null && 'max_capacity' in currentForm) patch.max_capacity = kvCap
   const kvNotes = pickKv(kv, ['notes', 'note', 'remark'])
   if (kvNotes && 'notes' in currentForm) patch.notes = kvNotes
+
+  if (Object.keys(patch).length === 0 && focusedField && focusedField in currentForm) {
+    patch[focusedField] = q
+  }
 
   return patch
 }
