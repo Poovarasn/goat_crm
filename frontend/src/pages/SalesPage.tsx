@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileDown, Plus } from 'lucide-react'
+import { FileDown, Plus, Search } from 'lucide-react'
 import api from '@/services/api/client'
 import { formatINR } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
@@ -15,6 +15,8 @@ export function SalesPage() {
   const qc = useQueryClient()
   const [open, setOpen] = useState(false)
   const [selectedGoatIds, setSelectedGoatIds] = useState<number[]>([])
+  const [goatFilter, setGoatFilter] = useState('')
+  const [discountPercent, setDiscountPercent] = useState('0')
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
 
@@ -61,6 +63,33 @@ export function SalesPage() {
   const toggleGoat = (id: number) => {
     setSelectedGoatIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
   }
+
+  const allGoatsList = availableGoats?.items || []
+  const selectedGoats = allGoatsList.filter((g) => selectedGoatIds.includes(g.id))
+  const totalSelectedWeightKg = selectedGoats.reduce((sum, g) => sum + (g.current_weight_kg || 0), 0)
+  const unitPriceNum = Number(form.unit_price || 0)
+  const computedSubtotal =
+    form.pricing_method === 'per_kg'
+      ? Math.round(totalSelectedWeightKg * unitPriceNum * 100) / 100
+      : form.pricing_method === 'per_goat'
+        ? Math.round(selectedGoats.length * unitPriceNum * 100) / 100
+        : form.pricing_method === 'per_cage'
+          ? Math.round(Number(form.cage_count || 0) * unitPriceNum * 100) / 100
+          : Number(form.custom_subtotal || 0)
+  const discountNum = Math.min(Number(form.discount || 0), computedSubtotal)
+  const transportNum = Number(form.transport_charges || 0)
+  const computedNetTotal = Math.max(0, Math.round((computedSubtotal - discountNum + transportNum) * 100) / 100)
+
+  const filteredGoats = allGoatsList.filter((g) => {
+    const q = goatFilter.trim().toLowerCase()
+    if (!q) return true
+    return (
+      g.goat_code.toLowerCase().includes(q) ||
+      (g.name || '').toLowerCase().includes(q) ||
+      g.breed.toLowerCase().includes(q) ||
+      g.species.toLowerCase().includes(q)
+    )
+  })
 
   const createMut = useMutation({
     mutationFn: async () =>
@@ -269,8 +298,35 @@ export function SalesPage() {
               </SelectField>
             </div>
             <div>
+              <Label>Discount (%)</Label>
+              <Input
+                type="number"
+                step="0.01"
+                min="0"
+                max="100"
+                value={discountPercent}
+                onChange={(e) => {
+                  const pct = Number(e.target.value || 0)
+                  setDiscountPercent(e.target.value)
+                  const discAmt = computedSubtotal > 0 ? ((computedSubtotal * pct) / 100).toFixed(2) : '0'
+                  setForm({ ...form, discount: discAmt })
+                }}
+              />
+            </div>
+            <div>
               <Label>Discount (INR)</Label>
-              <Input type="number" value={form.discount} onChange={(e) => setForm({ ...form, discount: e.target.value })} />
+              <Input
+                type="number"
+                step="0.01"
+                min="0"
+                value={form.discount}
+                onChange={(e) => {
+                  const amt = Number(e.target.value || 0)
+                  const pct = computedSubtotal > 0 ? ((amt / computedSubtotal) * 100).toFixed(2) : '0'
+                  setDiscountPercent(pct)
+                  setForm({ ...form, discount: e.target.value })
+                }}
+              />
             </div>
             <div>
               <Label>Transport Charges (INR)</Label>
@@ -290,25 +346,75 @@ export function SalesPage() {
             </div>
           </div>
 
-          <div className="mt-3">
-            <Label>
-              Select Livestock for Sale ({selectedGoatIds.length} selected) —{' '}
-              <span className="text-xs font-normal text-muted-foreground">Breeding females (Not for Sale) are excluded</span>
-            </Label>
-            <div className="mt-1 max-h-44 overflow-y-auto border rounded-lg p-2 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-              {(availableGoats?.items || []).map((g) => (
+          <div className="mt-3 space-y-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <Label>
+                Select Livestock for Sale ({selectedGoatIds.length} selected · {totalSelectedWeightKg.toFixed(1)} kg) —{' '}
+                <span className="text-xs font-normal text-muted-foreground">Breeding females excluded</span>
+              </Label>
+              <div className="relative w-full sm:w-64">
+                <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
+                <Input
+                  value={goatFilter}
+                  onChange={(e) => setGoatFilter(e.target.value)}
+                  placeholder="Filter by goat number or name..."
+                  className="pl-8 h-8 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="max-h-44 overflow-y-auto border rounded-lg p-2 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              {filteredGoats.map((g) => (
                 <label
                   key={g.id}
+                  title={`${g.goat_code}${g.name ? ` (${g.name})` : ''} · ${g.breed} · ${g.current_weight_kg}kg · Purchase: ${formatINR(g.purchase_price || 0)}`}
                   className={`flex items-center gap-1.5 p-1.5 rounded border text-xs cursor-pointer ${
                     selectedGoatIds.includes(g.id) ? 'bg-primary/10 border-primary' : 'hover:bg-muted/50'
                   }`}
                 >
                   <input type="checkbox" checked={selectedGoatIds.includes(g.id)} onChange={() => toggleGoat(g.id)} />
                   <span className="truncate">
-                    {g.goat_code} · {g.species} {g.gender} ({g.current_weight_kg}kg)
+                    {g.goat_code}{g.name ? ` (${g.name})` : ''} · {g.current_weight_kg}kg
                   </span>
                 </label>
               ))}
+              {filteredGoats.length === 0 && (
+                <div className="col-span-full py-3 text-center text-xs text-muted-foreground">
+                  No goats match "{goatFilter}"
+                </div>
+              )}
+            </div>
+
+            {/* Live Price Calculation Summary */}
+            <div className="rounded-lg border bg-muted/30 p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span>
+                  Subtotal: <strong>{formatINR(computedSubtotal)}</strong>
+                  {form.pricing_method === 'per_kg' && (
+                    <span className="text-muted-foreground ml-1">
+                      ({totalSelectedWeightKg.toFixed(1)} kg × {formatINR(unitPriceNum)}/kg)
+                    </span>
+                  )}
+                </span>
+                <span>
+                  Discount: <strong className="text-amber-600">-{formatINR(discountNum)}</strong>
+                </span>
+                <span>
+                  Transport: <strong>+{formatINR(transportNum)}</strong>
+                </span>
+                <span className="text-sm">
+                  Net Total: <strong className="text-emerald-600 dark:text-emerald-400">{formatINR(computedNetTotal)}</strong>
+                </span>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs"
+                onClick={() => setForm({ ...form, advance_received: String(computedNetTotal) })}
+              >
+                Set Paid = {formatINR(computedNetTotal)}
+              </Button>
             </div>
           </div>
 
