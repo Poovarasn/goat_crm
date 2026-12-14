@@ -471,20 +471,31 @@ export function SalesPage() {
             </div>
 
             <div className="max-h-44 overflow-y-auto border rounded-lg p-2 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-              {filteredGoats.map((g) => (
-                <label
-                  key={g.id}
-                  title={`${g.goat_code}${g.name ? ` (${g.name})` : ''} · ${g.breed} · ${g.current_weight_kg}kg · Purchase: ${formatINR(g.purchase_price || 0)}`}
-                  className={`flex items-center gap-1.5 p-1.5 rounded border text-xs cursor-pointer ${
-                    selectedGoatIds.includes(g.id) ? 'bg-primary/10 border-primary' : 'hover:bg-muted/50'
-                  }`}
-                >
-                  <input type="checkbox" checked={selectedGoatIds.includes(g.id)} onChange={() => toggleGoat(g.id)} />
-                  <span className="truncate">
-                    {g.goat_code}{g.name ? ` (${g.name})` : ''} · {g.current_weight_kg}kg
-                  </span>
-                </label>
-              ))}
+              {filteredGoats.map((g) => {
+                const sp = g.species === 'Sheep' ? 'sheep' : 'goat'
+                const age = g.age_group === 'Kid' ? 'kid' : 'mature'
+                const rateKg = pricingDefaults?.[`price_per_kg_${sp}_${age}`] ?? 500
+                const sellingPrice =
+                  form.pricing_method === 'per_kg'
+                    ? (g.current_weight_kg || 0) * unitPriceNum
+                    : form.pricing_method === 'per_goat'
+                      ? unitPriceNum
+                      : (g.current_weight_kg || 0) * rateKg
+                return (
+                  <label
+                    key={g.id}
+                    title={`${g.goat_code}${g.name ? ` (${g.name})` : ''} · ${g.breed} · ${g.current_weight_kg}kg · Purchase: ${formatINR(g.purchase_price || 0)} · Selling: ${formatINR(sellingPrice)}`}
+                    className={`flex items-center gap-1.5 p-1.5 rounded border text-xs cursor-pointer ${
+                      selectedGoatIds.includes(g.id) ? 'bg-primary/10 border-primary' : 'hover:bg-muted/50'
+                    }`}
+                  >
+                    <input type="checkbox" checked={selectedGoatIds.includes(g.id)} onChange={() => toggleGoat(g.id)} />
+                    <span className="truncate">
+                      {g.goat_code}{g.name ? ` (${g.name})` : ''} · {g.current_weight_kg}kg
+                    </span>
+                  </label>
+                )
+              })}
               {filteredGoats.length === 0 && (
                 <div className="col-span-full py-3 text-center text-xs text-muted-foreground">
                   No goats match "{goatFilter}"
