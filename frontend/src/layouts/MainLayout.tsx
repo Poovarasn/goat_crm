@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   ShoppingCart,
+  Sparkles,
   Stethoscope,
   Sun,
   Truck,
@@ -31,7 +32,9 @@ import {
 } from 'lucide-react'
 import api from '@/services/api/client'
 import { useAuth } from '@/contexts/AuthContext'
+import { useLucy } from '@/contexts/LucyContext'
 import { useTheme } from '@/contexts/ThemeContext'
+import { LucyOrb, LucySidePanel } from '@/components/lucy/LucyComponents'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -46,6 +49,7 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', path: '/', icon: LayoutDashboard },
+  { label: 'Lucy AI', path: '/lucy', icon: Sparkles },
   { label: 'Goat Management', path: '/goats', icon: Home },
   { label: 'Purchases', path: '/purchases', icon: ShoppingBag },
   { label: 'Cages', path: '/cages', icon: GridIcon },
@@ -78,6 +82,7 @@ function GridIcon({ className }: { className?: string }) {
 
 export function MainLayout() {
   const { user, logout } = useAuth()
+  const { setPanelOpen } = useLucy()
   const { theme, toggleTheme } = useTheme()
   const location = useLocation()
   const navigate = useNavigate()
@@ -267,6 +272,17 @@ export function MainLayout() {
           </div>
 
           <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setPanelOpen(true)}
+              className="gap-2 border-indigo-500/30 bg-indigo-500/5 hover:bg-indigo-500/10"
+              title="Open Lucy AI Assistant"
+            >
+              <LucyOrb size={20} />
+              <span className="hidden sm:inline text-xs font-semibold">Ask Lucy</span>
+            </Button>
             <Link to="/notifications">
               <Button variant="ghost" size="icon" className="relative" title="Notifications">
                 <Bell className="h-4 w-4" />
@@ -292,6 +308,7 @@ export function MainLayout() {
           <Outlet />
         </main>
       </div>
+      <LucySidePanel />
     </div>
   )
 }

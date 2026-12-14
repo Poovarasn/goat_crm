@@ -21,6 +21,7 @@ import { Download, Filter, RefreshCw } from 'lucide-react'
 import api from '@/services/api/client'
 import { formatINR } from '@/lib/utils'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { LucyDashboardSection } from '@/components/lucy/LucyComponents'
 import { Button } from '@/components/ui/button'
 import { Input, Label, SelectField } from '@/components/ui/input'
 import type { Season } from '@/types'
@@ -154,6 +155,9 @@ export function DashboardPage() {
         <div className="p-8 text-center text-muted-foreground">Loading farm analytics...</div>
       ) : (
         <>
+          {/* Lucy AI Intelligence Section */}
+          <LucyDashboardSection />
+
           {/* Goat Statistics */}
           <section className="space-y-3">
             <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Goat Statistics</h2>

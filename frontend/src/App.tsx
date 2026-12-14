@@ -1,10 +1,12 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AuthProvider, useAuth } from '@/contexts/AuthContext'
+import { LucyProvider } from '@/contexts/LucyContext'
 import { ThemeProvider } from '@/contexts/ThemeContext'
 import { MainLayout } from '@/layouts/MainLayout'
 import { LoginPage } from '@/pages/LoginPage'
 import { DashboardPage } from '@/pages/DashboardPage'
+import { LucyPage } from '@/pages/LucyPage'
 import { GoatsPage } from '@/pages/GoatsPage'
 import { PurchasesPage } from '@/pages/PurchasesPage'
 import { CagesPage } from '@/pages/CagesPage'
@@ -51,16 +53,18 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
         <AuthProvider>
-          <Routes>
-            <Route path="/login" element={<LoginPage />} />
-            <Route
-              element={
-                <ProtectedRoute>
-                  <MainLayout />
-                </ProtectedRoute>
-              }
-            >
-              <Route path="/" element={<DashboardPage />} />
+          <LucyProvider>
+            <Routes>
+              <Route path="/login" element={<LoginPage />} />
+              <Route
+                element={
+                  <ProtectedRoute>
+                    <MainLayout />
+                  </ProtectedRoute>
+                }
+              >
+                <Route path="/" element={<DashboardPage />} />
+                <Route path="/lucy" element={<LucyPage />} />
               <Route path="/goats" element={<GoatsPage />} />
               <Route path="/purchases" element={<PurchasesPage />} />
               <Route path="/cages" element={<CagesPage />} />
@@ -100,8 +104,9 @@ export default function App() {
                 }
               />
             </Route>
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </LucyProvider>
         </AuthProvider>
       </ThemeProvider>
     </QueryClientProvider>

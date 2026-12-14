@@ -711,3 +711,33 @@ class BreedingRecord(Base):
     is_sample: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+
+# 32. lucy_conversations
+class LucyConversation(Base):
+    __tablename__ = "lucy_conversations"
+    __table_args__ = (Index("ix_lucy_conv_user_last", "user_id", "last_message_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    title: Mapped[Optional[str]] = mapped_column(String(191))
+    chat_type: Mapped[str] = mapped_column(String(30), default="question", nullable=False)
+    pinned_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    last_message_at: Mapped[Optional[datetime]] = mapped_column(DateTime, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+
+# 33. lucy_messages
+class LucyMessage(Base):
+    __tablename__ = "lucy_messages"
+    __table_args__ = (Index("ix_lucy_msg_conv_created", "conversation_id", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    conversation_id: Mapped[int] = mapped_column(
+        ForeignKey("lucy_conversations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    role: Mapped[str] = mapped_column(String(20), nullable=False)  # 'user' | 'lucy'
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    meta_json: Mapped[Optional[str]] = mapped_column(Text)  # JSON: metrics, rows, followups, links
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)

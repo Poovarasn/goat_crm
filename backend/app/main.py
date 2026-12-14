@@ -16,6 +16,7 @@ from app.api.v1.endpoints import (
     dashboard,
     expenses,
     goats,
+    lucy,
     medical,
     purchases,
     reminders_notifications,
@@ -81,6 +82,7 @@ app.mount("/uploads", StaticFiles(directory=str(settings.UPLOAD_DIR)), name="upl
 api_prefix = settings.API_V1_STR
 app.include_router(auth.router, prefix=api_prefix)
 app.include_router(dashboard.router, prefix=api_prefix)
+app.include_router(lucy.router, prefix=api_prefix)
 app.include_router(goats.router, prefix=api_prefix)
 app.include_router(breeding.router, prefix=api_prefix)
 app.include_router(purchases.router, prefix=api_prefix)
