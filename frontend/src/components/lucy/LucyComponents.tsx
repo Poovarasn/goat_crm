@@ -8,8 +8,6 @@ import {
   Bot,
   CheckCircle2,
   Maximize2,
-  Mic,
-  MicOff,
   Plus,
   Send,
   Shuffle,
@@ -21,6 +19,7 @@ import api from '@/services/api/client'
 import { formatINR } from '@/lib/utils'
 import { useLucy, type LucyMessage, type LucyQuickEntity } from '@/contexts/LucyContext'
 import { LucyQuickAddForm } from '@/components/lucy/LucyQuickAddForm'
+import { VoiceMicButton } from '@/components/lucy/voiceUtils'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -106,59 +105,6 @@ export function LucyMarkdown({ text }: { text: string }) {
         return <p key={i}>{renderInlineBold(trimmed)}</p>
       })}
     </div>
-  )
-}
-
-function VoiceInputButton({ onText, disabled }: { onText: (t: string) => void; disabled?: boolean }) {
-  const [listening, setListening] = useState(false)
-  const recognitionRef = useRef<any>(null)
-
-  const toggle = () => {
-    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
-    if (!SpeechRec) {
-      return
-    }
-    if (listening && recognitionRef.current) {
-      recognitionRef.current.stop()
-      setListening(false)
-      return
-    }
-    const rec = new SpeechRec()
-    rec.lang = 'en-US'
-    rec.interimResults = false
-    rec.maxAlternatives = 1
-    rec.onresult = (event: any) => {
-      const transcript = event?.results?.[0]?.[0]?.transcript
-      if (transcript) onText(transcript)
-      setListening(false)
-    }
-    rec.onerror = () => setListening(false)
-    rec.onend = () => setListening(false)
-    recognitionRef.current = rec
-    setListening(true)
-    rec.start()
-  }
-
-  const supported =
-    typeof window !== 'undefined' &&
-    Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition)
-
-  if (!supported) return null
-
-  return (
-    <button
-      type="button"
-      onClick={toggle}
-      disabled={disabled}
-      title={listening ? 'Stop voice input' : 'Ask by voice (Free browser speech)'}
-      className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors ${
-        listening
-          ? 'bg-red-500/15 text-red-600 animate-pulse'
-          : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-      }`}
-    >
-      {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-    </button>
   )
 }
 
@@ -407,10 +353,10 @@ export function LucyChatView({ wide = false }: { wide?: boolean }) {
           <input
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder="Ask Lucy about goats, health, sales, dues, cages..."
+            placeholder="Ask Lucy or speak (e.g. 'Add 1500 feed expense')..."
             className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           />
-          <VoiceInputButton onText={(t) => setDraft(t)} disabled={sending} />
+          <VoiceMicButton onTranscript={(t) => sendToLucy(t)} disabled={sending} />
           <Button type="submit" size="sm" disabled={!draft.trim() || sending} className="h-8 px-3 bg-indigo-600 hover:bg-indigo-700 text-white">
             <Send className="h-3.5 w-3.5" />
           </Button>
@@ -538,9 +484,10 @@ export function LucyDashboardSection() {
             <input
               value={quickPrompt}
               onChange={(e) => setQuickPrompt(e.target.value)}
-              placeholder="Ask Lucy or add records (e.g. 'Add ₹1500 feed expense', 'Add male Boer goat 18 kg', 'Which goats are ready?')..."
+              placeholder="Ask Lucy or speak (e.g. 'Add ₹1500 feed expense', 'Add purchase 10 Boer goats', 'Which goats are ready?')..."
               className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
             />
+            <VoiceMicButton onTranscript={(t) => sendToLucy(t, true)} />
             <Button type="submit" size="sm" disabled={!quickPrompt.trim()} className="h-8 bg-indigo-600 hover:bg-indigo-700 text-white">
               Ask Lucy
             </Button>

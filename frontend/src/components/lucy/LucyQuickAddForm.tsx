@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, ListPlus, Loader2, PlusCircle, Save, Trash2 } from 'lucide-react'
 import api from '@/services/api/client'
 import type { LucyDraftAction, LucyQuickEntity } from '@/contexts/LucyContext'
+import { parseVoiceToFormFields, VoiceMicButton } from '@/components/lucy/voiceUtils'
 import { Button } from '@/components/ui/button'
 import { Input, Label, SelectField } from '@/components/ui/input'
 
@@ -387,9 +388,21 @@ export function LucyQuickAddForm({ action }: { action: LucyDraftAction }) {
   const [queued, setQueued] = useState<Record<string, any>[]>([])
   const [saving, setSaving] = useState(false)
   const [savedLog, setSavedLog] = useState<string[]>([])
+  const [voiceNote, setVoiceNote] = useState<string | null>(null)
   const [errMsg, setErrMsg] = useState<string | null>(null)
 
   const setField = (key: string, val: any) => setForm((prev) => ({ ...prev, [key]: val }))
+
+  const handleVoiceFill = (transcript: string) => {
+    const patch = parseVoiceToFormFields(action.entity, transcript, form)
+    const keys = Object.keys(patch)
+    if (keys.length > 0) {
+      setForm((prev) => ({ ...prev, ...patch }))
+      setVoiceNote(`Heard "${transcript}" — filled ${keys.length} field(s)`)
+    } else {
+      setVoiceNote(`Heard "${transcript}" — no matching fields found, try speaking values like "1500 rupees feed cash"`)
+    }
+  }
 
   const invalidateAll = () => {
     ['dashboard', 'lucy', 'purchases', 'sales', 'goats', 'expenses', 'weights', 'medical', 'cages', 'seasons', 'customers', 'suppliers', 'reminders'].forEach(
@@ -446,16 +459,30 @@ export function LucyQuickAddForm({ action }: { action: LucyDraftAction }) {
 
   return (
     <div className="rounded-xl border border-indigo-500/30 bg-muted/20 p-3.5 space-y-3">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
           {action.title}
         </div>
-        {queued.length > 0 && (
-          <span className="rounded-full bg-indigo-500/15 px-2 py-0.5 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
-            {queued.length} queued
-          </span>
-        )}
+        <div className="flex items-center gap-2">
+          <VoiceMicButton
+            label="Voice Fill"
+            onTranscript={handleVoiceFill}
+            disabled={saving}
+            className="border border-indigo-500/30 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-500/20"
+          />
+          {queued.length > 0 && (
+            <span className="rounded-full bg-indigo-500/15 px-2 py-0.5 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+              {queued.length} queued
+            </span>
+          )}
+        </div>
       </div>
+
+      {voiceNote && (
+        <div className="rounded-lg border border-indigo-500/25 bg-indigo-500/5 px-2.5 py-1.5 text-[11px] text-indigo-700 dark:text-indigo-300">
+          {voiceNote}
+        </div>
+      )}
 
       {savedLog.length > 0 && (
         <div className="space-y-1">

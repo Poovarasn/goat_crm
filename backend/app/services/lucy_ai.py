@@ -363,8 +363,9 @@ def _try_extract_create_action(db: Session, q: str) -> Optional[dict[str, Any]]:
     if any(k in ql for k in ["purchase", "bought", "buy"]):
         qty_match = re.search(r"\b(\d{1,4})\s*(?:goats?|sheep|kids?|animals?|nos?)\b", ql)
         qty = int(qty_match.group(1)) if qty_match else 1
-        wt_match = re.search(r"(\d+(?:\.\d{1,2})?)\s*kg", ql)
-        price_match = re.search(r"(?:₹|rs\.?|inr)\s*(\d+(?:\.\d{1,2})?)", ql)
+        wt_match = re.search(r"(\d+(?:\.\d{1,2})?)\s*(?:kg|kilo|kilograms?)\b", ql)
+        price_match = re.search(r"(?:₹|rs\.?|inr|rupees?)\s*(\d+(?:\.\d{1,2})?)|(\d+(?:\.\d{1,2})?)\s*(?:₹|rs\.?|inr|rupees?)", ql)
+        unit_price = float(price_match.group(1) or price_match.group(2)) if price_match else 8000
         species = "Sheep" if "sheep" in ql else "Goat"
         return {
             "chat_type": "task",
@@ -382,7 +383,7 @@ def _try_extract_create_action(db: Session, q: str) -> Optional[dict[str, Any]]:
                     "breed": "Boer",
                     "goat_quantity": qty,
                     "avg_weight_kg": float(wt_match.group(1)) if wt_match else 15.0,
-                    "unit_price": float(price_match.group(1)) if price_match else 8000,
+                    "unit_price": unit_price,
                 },
             },
         }
@@ -471,8 +472,17 @@ def _try_extract_create_action(db: Session, q: str) -> Optional[dict[str, Any]]:
 
     # 1. Expense
     if any(k in ql for k in ["expense", "spent", "cost", "feed", "bill", "paid"]):
-        amt_match = re.search(r"(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)", ql)
-        amount = float(amt_match.group(1)) if amt_match else ""
+        amt_match = re.search(r"(?:₹|rs\.?|inr|rupees?)\s*(\d+(?:\.\d{1,2})?)|(\d+(?:\.\d{1,2})?)\s*(?:₹|rs\.?|inr|rupees?|\b)", ql)
+        amount = float(amt_match.group(1) or amt_match.group(2)) if amt_match else ""
+        payment_method = (
+            "UPI"
+            if any(w in ql for w in ["upi", "gpay", "phonepe", "paytm"])
+            else "Bank Transfer"
+            if any(w in ql for w in ["bank", "transfer", "neft", "imps"])
+            else "Card"
+            if "card" in ql
+            else "Cash"
+        )
         category = "Other"
         if "feed" in ql:
             category = "Feed expenses"
@@ -503,7 +513,7 @@ def _try_extract_create_action(db: Session, q: str) -> Optional[dict[str, Any]]:
                     "category": category,
                     "amount": amount,
                     "description": q[:120],
-                    "payment_method": "Cash",
+                    "payment_method": payment_method,
                 },
             },
         }
