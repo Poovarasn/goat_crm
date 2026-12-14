@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
   Activity,
@@ -26,13 +26,32 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 
 const QUICK_ADD_ITEMS: { entity: LucyQuickEntity; label: string }[] = [
+  { entity: 'purchase', label: '+ Purchase' },
+  { entity: 'sale', label: '+ Sale' },
   { entity: 'goat', label: '+ Goat / Sheep' },
   { entity: 'expense', label: '+ Expense' },
   { entity: 'weight', label: '+ Weight' },
-  { entity: 'medical', label: '+ Health / Vaccine' },
+  { entity: 'medical', label: '+ Health' },
+  { entity: 'cage', label: '+ Cage' },
+  { entity: 'season', label: '+ Season' },
   { entity: 'customer', label: '+ Customer' },
+  { entity: 'supplier', label: '+ Supplier' },
   { entity: 'reminder', label: '+ Reminder' },
 ]
+
+const ROUTE_TO_ENTITY: Record<string, { entity: LucyQuickEntity; label: string }> = {
+  '/purchases': { entity: 'purchase', label: '+ Purchase' },
+  '/sales': { entity: 'sale', label: '+ Sale' },
+  '/goats': { entity: 'goat', label: '+ Goat' },
+  '/expenses': { entity: 'expense', label: '+ Expense' },
+  '/weights': { entity: 'weight', label: '+ Weight' },
+  '/health': { entity: 'medical', label: '+ Health' },
+  '/cages': { entity: 'cage', label: '+ Cage' },
+  '/seasons': { entity: 'season', label: '+ Season' },
+  '/customers': { entity: 'customer', label: '+ Customer' },
+  '/suppliers': { entity: 'supplier', label: '+ Supplier' },
+  '/notifications': { entity: 'reminder', label: '+ Reminder' },
+}
 
 export function LucyOrb({ size = 36 }: { size?: number }) {
   return (
@@ -403,8 +422,10 @@ export function LucyChatView({ wide = false }: { wide?: boolean }) {
 
 export function LucySidePanel() {
   const navigate = useNavigate()
-  const { panelOpen, setPanelOpen, newChat } = useLucy()
+  const location = useLocation()
+  const { panelOpen, setPanelOpen, newChat, openQuickAdd } = useLucy()
   if (!panelOpen) return null
+  const pageQuick = ROUTE_TO_ENTITY[location.pathname]
 
   return (
     <aside className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-border bg-background shadow-2xl">
@@ -417,6 +438,17 @@ export function LucySidePanel() {
           </div>
         </div>
         <div className="flex items-center gap-1">
+          {pageQuick && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => openQuickAdd(pageQuick.entity, false)}
+              className="h-7 text-xs border-indigo-500/30 text-indigo-600 dark:text-indigo-400"
+              title={`Quick add ${pageQuick.label}`}
+            >
+              {pageQuick.label}
+            </Button>
+          )}
           <Button variant="ghost" size="sm" onClick={newChat} title="New chat">
             <Plus className="h-4 w-4" />
           </Button>

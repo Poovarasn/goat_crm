@@ -20,7 +20,18 @@ export interface LucyLink {
   route: string
 }
 
-export type LucyQuickEntity = 'goat' | 'expense' | 'weight' | 'medical' | 'customer' | 'reminder'
+export type LucyQuickEntity =
+  | 'purchase'
+  | 'sale'
+  | 'goat'
+  | 'expense'
+  | 'weight'
+  | 'medical'
+  | 'cage'
+  | 'season'
+  | 'customer'
+  | 'supplier'
+  | 'reminder'
 
 export interface LucyDraftAction {
   entity: LucyQuickEntity
@@ -108,11 +119,16 @@ export function LucyProvider({ children }: { children: React.ReactNode }) {
 
   const openQuickAdd = useCallback((entity: LucyQuickEntity, openPanel = true) => {
     const titles: Record<LucyQuickEntity, string> = {
+      purchase: 'Add Purchase',
+      sale: 'Add New Sale',
       goat: 'Add New Goat / Sheep',
       expense: 'Add New Expense',
       weight: 'Log Weight Record',
       medical: 'Add Health / Vaccination Record',
+      cage: 'Add New Cage',
+      season: 'Add New Season',
       customer: 'Add New Customer',
+      supplier: 'Add New Supplier',
       reminder: 'Create Farm Reminder',
     }
     if (openPanel) setPanelOpen(true)

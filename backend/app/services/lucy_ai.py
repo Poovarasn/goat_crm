@@ -320,6 +320,7 @@ def build_lucy_form_options(db: Session) -> dict[str, Any]:
     seasons = db.query(Season).order_by(Season.id.desc()).all()
     cages = db.query(Cage).order_by(Cage.cage_number.asc()).all()
     suppliers = db.query(Supplier).order_by(Supplier.name.asc()).all()
+    customers = db.query(Customer).order_by(Customer.name.asc()).all()
     med_cats = db.query(MedicalCategory).order_by(MedicalCategory.id.asc()).all()
     live_goats = (
         db.query(Goat)
@@ -331,6 +332,7 @@ def build_lucy_form_options(db: Session) -> dict[str, Any]:
         "seasons": [{"id": s.id, "name": s.name} for s in seasons],
         "cages": [{"id": c.id, "label": f"{c.cage_number} ({c.name})"} for c in cages],
         "suppliers": [{"id": s.id, "name": s.name} for s in suppliers],
+        "customers": [{"id": c.id, "name": c.name, "phone": c.phone} for c in customers],
         "medical_categories": [{"id": m.id, "name": m.name} for m in med_cats],
         "goats": [
             {
@@ -339,6 +341,7 @@ def build_lucy_form_options(db: Session) -> dict[str, Any]:
                 "breed": g.breed,
                 "species": g.species,
                 "current_weight_kg": g.current_weight_kg,
+                "sale_status": g.sale_status,
             }
             for g in live_goats
         ],
@@ -355,6 +358,116 @@ def _try_extract_create_action(db: Session, q: str) -> Optional[dict[str, Any]]:
         return None
 
     today_str = date.today().isoformat()
+
+    # 0a. Purchase
+    if any(k in ql for k in ["purchase", "bought", "buy"]):
+        qty_match = re.search(r"\b(\d{1,4})\s*(?:goats?|sheep|kids?|animals?|nos?)\b", ql)
+        qty = int(qty_match.group(1)) if qty_match else 1
+        wt_match = re.search(r"(\d+(?:\.\d{1,2})?)\s*kg", ql)
+        price_match = re.search(r"(?:₹|rs\.?|inr)\s*(\d+(?:\.\d{1,2})?)", ql)
+        species = "Sheep" if "sheep" in ql else "Goat"
+        return {
+            "chat_type": "task",
+            "answer": "I've opened the **Add Purchase** form. You can save a single purchase or use **Add to List** to queue multiple purchases one by one.",
+            "metrics": [],
+            "rows": [],
+            "followups": ["Show pending supplier payments"],
+            "links": [{"label": "Open Purchases Page", "route": "/purchases"}],
+            "draft_action": {
+                "entity": "purchase",
+                "title": "Add Purchase",
+                "prefill": {
+                    "purchase_date": today_str,
+                    "species": species,
+                    "breed": "Boer",
+                    "goat_quantity": qty,
+                    "avg_weight_kg": float(wt_match.group(1)) if wt_match else 15.0,
+                    "unit_price": float(price_match.group(1)) if price_match else 8000,
+                },
+            },
+        }
+
+    # 0b. Sale
+    if any(k in ql for k in ["sale", "sell", "sold", "invoice"]):
+        price_match = re.search(r"(?:₹|rs\.?|inr)\s*(\d+(?:\.\d{1,2})?)", ql)
+        return {
+            "chat_type": "task",
+            "answer": "I've opened the **Add Sale** form. Select the customer and animals, or queue multiple sales one by one.",
+            "metrics": [],
+            "rows": [],
+            "followups": ["Which goats are ready for sale?"],
+            "links": [{"label": "Open Sales Page", "route": "/sales"}],
+            "draft_action": {
+                "entity": "sale",
+                "title": "Add New Sale",
+                "prefill": {
+                    "sale_date": today_str,
+                    "pricing_method": "per_goat",
+                    "unit_price": float(price_match.group(1)) if price_match else 12000,
+                },
+            },
+        }
+
+    # 0c. Cage
+    if "cage" in ql or "shed" in ql:
+        cap_match = re.search(r"\b(\d{1,4})\b", ql)
+        return {
+            "chat_type": "task",
+            "answer": "I've opened the **Add Cage** form. Enter the cage number, name, and capacity.",
+            "metrics": [],
+            "rows": [],
+            "followups": ["How are the cages & capacity looking?"],
+            "links": [{"label": "Open Cages Page", "route": "/cages"}],
+            "draft_action": {
+                "entity": "cage",
+                "title": "Add New Cage",
+                "prefill": {
+                    "max_capacity": int(cap_match.group(1)) if cap_match else 25,
+                    "shed_name": "Main Shed",
+                    "status": "Active",
+                },
+            },
+        }
+
+    # 0d. Season
+    if "season" in ql or "batch" in ql:
+        return {
+            "chat_type": "task",
+            "answer": "I've opened the **Add Season** form. Enter the season name, dates, and target weight.",
+            "metrics": [],
+            "rows": [],
+            "followups": ["Compare active seasons and batches"],
+            "links": [{"label": "Open Seasons Page", "route": "/seasons"}],
+            "draft_action": {
+                "entity": "season",
+                "title": "Add New Season",
+                "prefill": {
+                    "start_date": today_str,
+                    "starting_avg_weight_kg": 12.0,
+                    "target_weight_kg": 25.0,
+                    "status": "Growing",
+                },
+            },
+        }
+
+    # 0e. Supplier
+    if "supplier" in ql or "vendor" in ql:
+        phone_match = re.search(r"(\+?\d[\d\-\s]{8,14}\d)", q)
+        return {
+            "chat_type": "task",
+            "answer": "I've opened the **Add Supplier** form.",
+            "metrics": [],
+            "rows": [],
+            "followups": ["Show pending supplier payments"],
+            "links": [{"label": "Open Suppliers Page", "route": "/suppliers"}],
+            "draft_action": {
+                "entity": "supplier",
+                "title": "Add New Supplier",
+                "prefill": {
+                    "phone": phone_match.group(1).strip() if phone_match else "",
+                },
+            },
+        }
 
     # 1. Expense
     if any(k in ql for k in ["expense", "spent", "cost", "feed", "bill", "paid"]):
