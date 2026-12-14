@@ -436,16 +436,18 @@ export function SalesPage() {
           </div>
 
           <div className="mt-3 space-y-2">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
-              <Label className="mb-0 shrink-0">
-                Select Livestock for Sale ({selectedGoatIds.length} selected · {totalSelectedWeightKg.toFixed(1)} kg){' '}
-                <span className="text-xs font-normal text-muted-foreground">({filteredGoats.length} shown)</span>
-              </Label>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label className="mb-0">
+                  Select Livestock for Sale ({selectedGoatIds.length} selected · {totalSelectedWeightKg.toFixed(1)} kg){' '}
+                  <span className="text-xs font-normal text-muted-foreground">({filteredGoats.length} shown)</span>
+                </Label>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <SelectField
                   value={speciesFilter}
                   onChange={(e) => setSpeciesFilter(e.target.value as 'All' | 'Goat' | 'Sheep')}
-                  className="h-9 w-28 text-xs"
+                  className="h-9 w-full text-xs"
                 >
                   <option value="All">All Species</option>
                   <option value="Goat">Goat</option>
@@ -458,7 +460,7 @@ export function SalesPage() {
                   value={minWeight}
                   onChange={(e) => setMinWeight(e.target.value)}
                   placeholder="Min kg"
-                  className="h-9 w-20 text-xs"
+                  className="h-9 w-full text-xs"
                 />
                 <Input
                   type="number"
@@ -467,15 +469,15 @@ export function SalesPage() {
                   value={maxWeight}
                   onChange={(e) => setMaxWeight(e.target.value)}
                   placeholder="Max kg"
-                  className="h-9 w-20 text-xs"
+                  className="h-9 w-full text-xs"
                 />
-                <div className="relative w-44">
+                <div className="relative w-full">
                   <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
                   <Input
                     value={goatFilter}
                     onChange={(e) => setGoatFilter(e.target.value)}
                     placeholder="Number or name..."
-                    className="pl-8 h-9 text-xs"
+                    className="pl-8 h-9 w-full text-xs"
                   />
                 </div>
               </div>
