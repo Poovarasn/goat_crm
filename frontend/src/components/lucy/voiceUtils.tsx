@@ -170,6 +170,10 @@ export function parseVoiceToFormFields(
     if (amountVal !== null) patch.unit_price = amountVal
     const paidMatch = ql.match(/paid\s*(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)/)
     if (paidMatch) patch.amount_paid = Number(paidMatch[1])
+    const discPctMatch = ql.match(/(\d+(?:\.\d{1,2})?)\s*%\s*discount|discount\s*(\d+(?:\.\d{1,2})?)\s*%/)
+    if (discPctMatch) patch.discount_percent = Number(discPctMatch[1] || discPctMatch[2])
+    const discAmtMatch = ql.match(/discount\s*(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)(?!\s*%)/)
+    if (discAmtMatch && !discPctMatch) patch.discount = Number(discAmtMatch[1])
     if (paymentMethod) patch.payment_method = paymentMethod
     if (nameMatch) patch.supplier_name = nameMatch[1].trim()
     else if (

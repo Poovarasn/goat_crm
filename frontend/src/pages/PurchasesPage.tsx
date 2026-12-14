@@ -33,6 +33,8 @@ export function PurchasesPage() {
     avg_weight_kg: '12',
     unit_price: '5000',
     target_weight_kg: '25',
+    discount_percent: '0',
+    discount: '0',
     transport_expense: '2500',
     other_expense: '500',
     amount_paid: '103000',
@@ -79,6 +81,8 @@ export function PurchasesPage() {
           avg_weight_kg: Number(form.avg_weight_kg),
           unit_price: Number(form.unit_price),
           target_weight_kg: Number(form.target_weight_kg),
+          discount_percent: Number(form.discount_percent || 0),
+          discount: Number(form.discount || 0),
           transport_expense: Number(form.transport_expense),
           other_expense: Number(form.other_expense),
           amount_paid: Number(form.amount_paid),
@@ -285,6 +289,37 @@ export function PurchasesPage() {
             <div>
               <Label>Other Expense (INR)</Label>
               <Input type="number" value={form.other_expense} onChange={(e) => setForm({ ...form, other_expense: e.target.value })} />
+            </div>
+            <div>
+              <Label>Discount (%)</Label>
+              <Input
+                type="number"
+                step="0.01"
+                min="0"
+                max="100"
+                value={form.discount_percent}
+                onChange={(e) => {
+                  const pct = Number(e.target.value || 0)
+                  const subtotal = Number(form.goat_quantity || 0) * Number(form.unit_price || 0)
+                  const discAmt = subtotal > 0 ? ((subtotal * pct) / 100).toFixed(2) : '0'
+                  setForm({ ...form, discount_percent: e.target.value, discount: discAmt })
+                }}
+              />
+            </div>
+            <div>
+              <Label>Discount Amount (INR)</Label>
+              <Input
+                type="number"
+                step="0.01"
+                min="0"
+                value={form.discount}
+                onChange={(e) => {
+                  const amt = Number(e.target.value || 0)
+                  const subtotal = Number(form.goat_quantity || 0) * Number(form.unit_price || 0)
+                  const pct = subtotal > 0 ? ((amt / subtotal) * 100).toFixed(2) : '0'
+                  setForm({ ...form, discount: e.target.value, discount_percent: pct })
+                }}
+              />
             </div>
             <div>
               <Label>Amount Paid (INR)</Label>

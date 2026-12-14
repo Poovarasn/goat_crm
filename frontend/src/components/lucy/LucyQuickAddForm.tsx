@@ -47,6 +47,8 @@ function buildDefaultState(entity: LucyQuickEntity, p: Record<string, any> = {})
         avg_weight_kg: p.avg_weight_kg ?? 15,
         target_weight_kg: p.target_weight_kg ?? 25,
         unit_price: p.unit_price ?? 8000,
+        discount_percent: p.discount_percent ?? 0,
+        discount: p.discount ?? 0,
         transport_expense: p.transport_expense ?? 0,
         other_expense: p.other_expense ?? 0,
         amount_paid: p.amount_paid ?? 0,
@@ -219,6 +221,8 @@ async function submitSingleItem(entity: LucyQuickEntity, form: Record<string, an
       avg_weight_kg: Number(form.avg_weight_kg),
       target_weight_kg: Number(form.target_weight_kg || 25),
       unit_price: Number(form.unit_price),
+      discount_percent: Number(form.discount_percent || 0),
+      discount: Number(form.discount || 0),
       transport_expense: Number(form.transport_expense || 0),
       other_expense: Number(form.other_expense || 0),
       amount_paid: Number(form.amount_paid || 0),
@@ -632,6 +636,37 @@ export function LucyQuickAddForm({ action }: { action: LucyDraftAction }) {
             <div>
               <Label>Unit Price (₹) *</Label>
               <Input type="number" min="0" step="1" required value={form.unit_price} onChange={(e) => setField('unit_price', e.target.value)} />
+            </div>
+            <div>
+              <Label>Discount (%)</Label>
+              <Input
+                type="number"
+                min="0"
+                max="100"
+                step="0.01"
+                value={form.discount_percent}
+                onChange={(e) => {
+                  const pct = Number(e.target.value || 0)
+                  const sub = Number(form.goat_quantity || 0) * Number(form.unit_price || 0)
+                  const amt = sub > 0 ? ((sub * pct) / 100).toFixed(2) : '0'
+                  setForm((prev) => ({ ...prev, discount_percent: e.target.value, discount: amt }))
+                }}
+              />
+            </div>
+            <div>
+              <Label>Discount (₹)</Label>
+              <Input
+                type="number"
+                min="0"
+                step="0.01"
+                value={form.discount}
+                onChange={(e) => {
+                  const amt = Number(e.target.value || 0)
+                  const sub = Number(form.goat_quantity || 0) * Number(form.unit_price || 0)
+                  const pct = sub > 0 ? ((amt / sub) * 100).toFixed(2) : '0'
+                  setForm((prev) => ({ ...prev, discount: e.target.value, discount_percent: pct }))
+                }}
+              />
             </div>
             <div>
               <Label>Male Qty</Label>

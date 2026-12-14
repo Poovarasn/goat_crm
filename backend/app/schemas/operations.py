@@ -58,6 +58,8 @@ class PurchaseCreate(BaseModel):
     unit_price: float = Field(..., ge=0)
     target_weight_kg: float = Field(default=25.0, gt=0)
     age_group: str = Field(default="Kid", pattern="^(Kid|Mature)$")
+    discount_percent: float = Field(default=0.0, ge=0, le=100)
+    discount: float = Field(default=0.0, ge=0)
     transport_expense: float = Field(default=0.0, ge=0)
     other_expense: float = Field(default=0.0, ge=0)
     amount_paid: float = Field(default=0.0, ge=0)
@@ -87,6 +89,8 @@ class PurchaseOut(BaseModel):
     total_weight_kg: float
     unit_price: float
     goat_purchase_amount: float
+    discount_percent: float = 0.0
+    discount: float = 0.0
     transport_expense: float
     other_expense: float
     total_amount: float

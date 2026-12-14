@@ -177,6 +177,8 @@ class Purchase(Base):
     total_weight_kg: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     unit_price: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     goat_purchase_amount: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    discount_percent: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    discount: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     transport_expense: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     other_expense: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     total_amount: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)

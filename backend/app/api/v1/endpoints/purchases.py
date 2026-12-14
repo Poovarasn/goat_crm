@@ -57,6 +57,8 @@ def _enrich_purchase(db: Session, p: Purchase) -> PurchaseOut:
         total_weight_kg=safe_round(p.total_weight_kg),
         unit_price=safe_round(p.unit_price),
         goat_purchase_amount=safe_round(p.goat_purchase_amount),
+        discount_percent=safe_round(getattr(p, "discount_percent", 0.0) or 0.0),
+        discount=safe_round(getattr(p, "discount", 0.0) or 0.0),
         transport_expense=safe_round(p.transport_expense),
         other_expense=safe_round(p.other_expense),
         total_amount=safe_round(p.total_amount),
@@ -152,7 +154,20 @@ def create_purchase(
     # All calculations performed in Python backend
     goat_purchase_amount = round(payload.goat_quantity * payload.unit_price, 2)
     total_weight_kg = round(payload.goat_quantity * payload.avg_weight_kg, 2)
-    total_amount = round(goat_purchase_amount + payload.transport_expense + payload.other_expense, 2)
+    if payload.discount_percent > 0 and payload.discount == 0:
+        discount_amount = round(goat_purchase_amount * (payload.discount_percent / 100.0), 2)
+        discount_pct = round(payload.discount_percent, 2)
+    else:
+        discount_amount = min(round(payload.discount, 2), goat_purchase_amount)
+        discount_pct = (
+            round((discount_amount / goat_purchase_amount) * 100.0, 2)
+            if goat_purchase_amount > 0 and discount_amount > 0
+            else round(payload.discount_percent, 2)
+        )
+    total_amount = round(
+        max(0.0, goat_purchase_amount - discount_amount + payload.transport_expense + payload.other_expense),
+        2,
+    )
     amount_paid = min(round(payload.amount_paid, 2), total_amount)
 
     if payload.payment_status in {"Paid", "Partial", "Pending"}:
@@ -184,6 +199,8 @@ def create_purchase(
         total_weight_kg=total_weight_kg,
         unit_price=payload.unit_price,
         goat_purchase_amount=goat_purchase_amount,
+        discount_percent=discount_pct,
+        discount=discount_amount,
         transport_expense=payload.transport_expense,
         other_expense=payload.other_expense,
         total_amount=total_amount,
@@ -227,7 +244,7 @@ def create_purchase(
             supplier_id=supplier.id,
             invoice_date=payload.purchase_date,
             subtotal=goat_purchase_amount,
-            discount=0.0,
+            discount=discount_amount,
             additional_charges=round(payload.transport_expense + payload.other_expense, 2),
             gst_rate=0.0,
             gst_amount=0.0,
