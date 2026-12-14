@@ -82,6 +82,32 @@ const KNOWN_BREEDS = [
   'Mecheri',
 ]
 
+function parseKeyValueLines(text: string): Record<string, string> {
+  const kv: Record<string, string> = {}
+  for (const rawLine of text.split(/\r?\n/)) {
+    const m = rawLine.match(/^\s*([A-Za-z][A-Za-z0-9\s/._-]{1,35}?)\s*[:=\-]\s*(.+?)\s*$/)
+    if (m) {
+      kv[m[1].trim().toLowerCase()] = m[2].trim()
+    }
+  }
+  return kv
+}
+
+function pickKv(kv: Record<string, string>, aliases: string[]): string | undefined {
+  for (const a of aliases) {
+    if (kv[a] !== undefined && kv[a] !== '') return kv[a]
+    const found = Object.keys(kv).find((k) => k.includes(a))
+    if (found && kv[found]) return kv[found]
+  }
+  return undefined
+}
+
+function numFrom(val?: string): number | null {
+  if (!val) return null
+  const m = val.replace(/,/g, '').match(/(\d+(?:\.\d{1,2})?)/)
+  return m ? Number(m[1]) : null
+}
+
 export function parseVoiceToFormFields(
   entity: LucyQuickEntity,
   transcript: string,
@@ -90,6 +116,7 @@ export function parseVoiceToFormFields(
   const q = transcript.trim()
   const ql = q.toLowerCase()
   const patch: Record<string, any> = {}
+  const kv = parseKeyValueLines(q)
 
   // Date helpers
   const today = new Date()
@@ -225,6 +252,62 @@ export function parseVoiceToFormFields(
     else if (/\bpay|due|invoice\b/.test(ql)) patch.reminder_type = 'payment'
     else if (/\bbreed|pregnan|kid\b/.test(ql)) patch.reminder_type = 'breeding'
   }
+
+  // Apply explicit Key: Value pairs if present (overrides fuzzy guesses cleanly)
+  const kvName = pickKv(kv, ['name', 'full name', 'customer name', 'supplier name', 'goat name'])
+  if (kvName) {
+    if ('name' in currentForm) patch.name = kvName
+    if ('customer_name' in currentForm) patch.customer_name = kvName
+    if ('supplier_name' in currentForm) patch.supplier_name = kvName
+  }
+  const kvPhone = pickKv(kv, ['phone', 'mobile', 'contact', 'whatsapp'])
+  if (kvPhone && 'phone' in currentForm) patch.phone = kvPhone
+  const kvEmail = pickKv(kv, ['email', 'mail'])
+  if (kvEmail && 'email' in currentForm) patch.email = kvEmail
+  const kvAddr = pickKv(kv, ['address', 'city', 'location'])
+  if (kvAddr && 'address' in currentForm) patch.address = kvAddr
+  const kvSpecies = pickKv(kv, ['species'])
+  if (kvSpecies && 'species' in currentForm) patch.species = /sheep/i.test(kvSpecies) ? 'Sheep' : 'Goat'
+  const kvBreed = pickKv(kv, ['breed'])
+  if (kvBreed && 'breed' in currentForm) patch.breed = kvBreed
+  const kvGender = pickKv(kv, ['gender', 'sex'])
+  if (kvGender && 'gender' in currentForm) patch.gender = /female|doe/i.test(kvGender) ? 'Female' : 'Male'
+  const kvQty = numFrom(pickKv(kv, ['quantity', 'qty', 'count', 'goats']))
+  if (kvQty !== null && 'goat_quantity' in currentForm) patch.goat_quantity = kvQty
+  const kvWeight = numFrom(pickKv(kv, ['weight', 'avg weight', 'initial weight', 'current weight']))
+  if (kvWeight !== null) {
+    if ('avg_weight_kg' in currentForm) patch.avg_weight_kg = kvWeight
+    if ('initial_weight_kg' in currentForm) patch.initial_weight_kg = kvWeight
+    if ('current_weight_kg' in currentForm) patch.current_weight_kg = kvWeight
+  }
+  const kvTargetWt = numFrom(pickKv(kv, ['target weight', 'target']))
+  if (kvTargetWt !== null && 'target_weight_kg' in currentForm) patch.target_weight_kg = kvTargetWt
+  const kvPrice = numFrom(pickKv(kv, ['unit price', 'price', 'amount', 'cost']))
+  if (kvPrice !== null) {
+    if ('unit_price' in currentForm) patch.unit_price = kvPrice
+    if ('amount' in currentForm) patch.amount = kvPrice
+    if ('purchase_price' in currentForm) patch.purchase_price = kvPrice
+    if ('cost' in currentForm) patch.cost = kvPrice
+  }
+  const kvPaid = numFrom(pickKv(kv, ['paid', 'amount paid', 'advance']))
+  if (kvPaid !== null) {
+    if ('amount_paid' in currentForm) patch.amount_paid = kvPaid
+    if ('advance_received' in currentForm) patch.advance_received = kvPaid
+  }
+  const kvDesc = pickKv(kv, ['description', 'desc', 'reason', 'for'])
+  if (kvDesc && 'description' in currentForm) patch.description = kvDesc
+  const kvTitle = pickKv(kv, ['title', 'subject', 'reminder'])
+  if (kvTitle && 'title' in currentForm) patch.title = kvTitle
+  const kvMed = pickKv(kv, ['medicine', 'vaccine', 'medicine name'])
+  if (kvMed && 'medicine_name' in currentForm) patch.medicine_name = kvMed
+  const kvDosage = pickKv(kv, ['dosage', 'dose'])
+  if (kvDosage && 'dosage' in currentForm) patch.dosage = kvDosage
+  const kvCageNum = pickKv(kv, ['cage number', 'cage no', 'cage #'])
+  if (kvCageNum && 'cage_number' in currentForm) patch.cage_number = kvCageNum
+  const kvCap = numFrom(pickKv(kv, ['capacity', 'max capacity']))
+  if (kvCap !== null && 'max_capacity' in currentForm) patch.max_capacity = kvCap
+  const kvNotes = pickKv(kv, ['notes', 'note', 'remark'])
+  if (kvNotes && 'notes' in currentForm) patch.notes = kvNotes
 
   return patch
 }

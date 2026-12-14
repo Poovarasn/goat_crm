@@ -388,20 +388,27 @@ export function LucyQuickAddForm({ action }: { action: LucyDraftAction }) {
   const [queued, setQueued] = useState<Record<string, any>[]>([])
   const [saving, setSaving] = useState(false)
   const [savedLog, setSavedLog] = useState<string[]>([])
+  const [pasteText, setPasteText] = useState('')
   const [voiceNote, setVoiceNote] = useState<string | null>(null)
   const [errMsg, setErrMsg] = useState<string | null>(null)
 
   const setField = (key: string, val: any) => setForm((prev) => ({ ...prev, [key]: val }))
 
-  const handleVoiceFill = (transcript: string) => {
-    const patch = parseVoiceToFormFields(action.entity, transcript, form)
+  const applySmartFill = (raw: string, sourceLabel: string) => {
+    const clean = raw.trim()
+    if (!clean) return
+    const patch = parseVoiceToFormFields(action.entity, clean, form)
     const keys = Object.keys(patch)
     if (keys.length > 0) {
       setForm((prev) => ({ ...prev, ...patch }))
-      setVoiceNote(`Heard "${transcript}" — filled ${keys.length} field(s)`)
+      setVoiceNote(`${sourceLabel}: auto-filled ${keys.length} field(s)`)
     } else {
-      setVoiceNote(`Heard "${transcript}" — no matching fields found, try speaking values like "1500 rupees feed cash"`)
+      setVoiceNote(`${sourceLabel}: no matching fields found`)
     }
+  }
+
+  const handleVoiceFill = (transcript: string) => {
+    applySmartFill(transcript, `Heard "${transcript}"`)
   }
 
   const invalidateAll = () => {
@@ -476,6 +483,32 @@ export function LucyQuickAddForm({ action }: { action: LucyDraftAction }) {
             </span>
           )}
         </div>
+      </div>
+
+      <div className="flex gap-1.5">
+        <textarea
+          rows={2}
+          value={pasteText}
+          onChange={(e) => setPasteText(e.target.value)}
+          onPaste={(e) => {
+            const pasted = e.clipboardData.getData('text')
+            if (pasted) {
+              setTimeout(() => applySmartFill(pasted, 'Pasted'), 0)
+            }
+          }}
+          placeholder="Paste or type details (e.g. Name: Ravi, Phone: 9876543210, Breed: Boer, Weight: 15 kg, Price: 8000)..."
+          className="flex-1 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-indigo-500 resize-none"
+        />
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => applySmartFill(pasteText, 'Auto-fill')}
+          disabled={!pasteText.trim()}
+          className="h-auto px-2.5 text-xs"
+        >
+          Fill
+        </Button>
       </div>
 
       {voiceNote && (
