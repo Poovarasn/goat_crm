@@ -31,7 +31,7 @@ from app.api.v1.endpoints import (
 )
 from app.core.config import settings
 from app.core.database import Base, SessionLocal, engine
-from app.models.entities import Season
+from app.models.entities import Cage, Goat, Season
 from app.services.bootstrap import bootstrap_defaults
 from app.services.sample_data import seed_sample_data
 from app.tasks.scheduler import start_scheduler, stop_scheduler
@@ -48,7 +48,7 @@ async def lifespan(_app: FastAPI):
     db = SessionLocal()
     try:
         bootstrap_defaults(db)
-        if db.query(Season).count() == 0:
+        if db.query(Season).count() == 0 and db.query(Cage).count() == 0 and db.query(Goat).count() == 0:
             seed_sample_data(db)
     finally:
         db.close()
