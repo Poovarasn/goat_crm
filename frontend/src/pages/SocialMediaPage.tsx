@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, Send, Upload } from 'lucide-react'
+import { CheckCircle2, ExternalLink, Loader2, QrCode, Send, Smartphone, Unplug, Upload } from 'lucide-react'
 import api from '@/services/api/client'
 import { useAuth } from '@/contexts/AuthContext'
 import { Badge } from '@/components/ui/badge'
@@ -38,11 +38,29 @@ export function SocialMediaPage() {
     ig_user_id: '',
     phone_number_id: '',
   })
+  const [easyPhone, setEasyPhone] = useState('')
+  const [easyName, setEasyName] = useState('Farm WhatsApp')
+  const [testWaPhone, setTestWaPhone] = useState('')
+  const [testWaMsg, setTestWaMsg] = useState('Hello from Goat Farm CRM!')
 
   const { data: accounts = [] } = useQuery<any[]>({
     queryKey: ['social-accounts'],
     queryFn: async () => (await api.get('/social-media/accounts')).data,
   })
+  const { data: qrState, refetch: refetchQr } = useQuery<any>({
+    queryKey: ['whatsapp-qr-status'],
+    queryFn: async () => (await api.get('/social-media/whatsapp-qr/status')).data,
+    refetchInterval: (query) => {
+      const st = query.state.data?.status
+      return st === 'qr' || st === 'connecting' ? 2000 : false
+    },
+  })
+
+  useEffect(() => {
+    if (qrState?.status === 'connected') {
+      qc.invalidateQueries({ queryKey: ['social-accounts'] })
+    }
+  }, [qrState?.status, qc])
   const { data: posts = [] } = useQuery<any[]>({
     queryKey: ['social-posts'],
     queryFn: async () => (await api.get('/social-media/posts')).data,
@@ -73,6 +91,48 @@ export function SocialMediaPage() {
       qc.invalidateQueries({ queryKey: ['social-accounts'] })
     },
     onError: (err: any) => setErrorMsg(err.response?.data?.detail || 'Connection verification failed.'),
+  })
+
+  const qrConnectMut = useMutation({
+    mutationFn: async () => (await api.post('/social-media/whatsapp-qr/connect')).data,
+    onSuccess: () => {
+      setErrorMsg(null)
+      refetchQr()
+    },
+    onError: (err: any) => setErrorMsg(err.response?.data?.detail || 'Could not start WhatsApp QR scanner.'),
+  })
+
+  const qrDisconnectMut = useMutation({
+    mutationFn: async () => (await api.post('/social-media/whatsapp-qr/disconnect')).data,
+    onSuccess: () => {
+      setFeedback('WhatsApp QR session disconnected.')
+      refetchQr()
+      qc.invalidateQueries({ queryKey: ['social-accounts'] })
+    },
+  })
+
+  const easyWaMut = useMutation({
+    mutationFn: async () =>
+      (await api.post('/social-media/whatsapp/easy-connect', { phone_number: easyPhone, account_name: easyName })).data,
+    onSuccess: (res) => {
+      setErrorMsg(null)
+      setFeedback(res.message)
+      qc.invalidateQueries({ queryKey: ['social-accounts'] })
+    },
+    onError: (err: any) => setErrorMsg(err.response?.data?.detail || 'Could not connect WhatsApp number.'),
+  })
+
+  const testQrSendMut = useMutation({
+    mutationFn: async () =>
+      (await api.post('/social-media/whatsapp-qr/send', { recipient_phone: testWaPhone, message: testWaMsg })).data,
+    onSuccess: (res) => {
+      if (res.sent_via_qr) {
+        setErrorMsg(null)
+        setFeedback(`WhatsApp message sent via QR session!`)
+      } else {
+        setErrorMsg(res.error || 'Could not send test message.')
+      }
+    },
   })
 
   const handleMetaOAuth = async () => {
@@ -263,19 +323,157 @@ export function SocialMediaPage() {
         </TabsContent>
 
         {user?.role === 'admin' && (
-          <TabsContent value="connections">
+          <TabsContent value="connections" className="space-y-4">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* 1. WhatsApp QR Scanner Connect (OpenWA-style) */}
+              <Card className="border-emerald-500/30">
+                <CardHeader>
+                  <div className="flex items-center justify-between gap-2">
+                    <CardTitle className="flex items-center gap-2 text-base">
+                      <QrCode className="h-4 w-4 text-emerald-600" />
+                      WhatsApp QR Scanner Connect
+                    </CardTitle>
+                    <Badge
+                      variant={
+                        qrState?.status === 'connected'
+                          ? 'success'
+                          : qrState?.status === 'qr' || qrState?.status === 'connecting'
+                            ? 'warning'
+                            : 'secondary'
+                      }
+                    >
+                      {qrState?.status === 'connected'
+                        ? `Connected (${qrState.phone || 'Linked'})`
+                        : qrState?.status === 'qr'
+                          ? 'Scan QR Code'
+                          : qrState?.status === 'connecting'
+                            ? 'Generating QR...'
+                            : 'Not Connected'}
+                    </Badge>
+                  </div>
+                  <CardDescription>
+                    Scan with your phone&apos;s WhatsApp (Linked Devices → Link a Device) — no Meta API tokens required.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {qrState?.status === 'qr' && qrState?.qr_data_url && (
+                    <div className="flex flex-col items-center gap-2 rounded-xl border bg-white p-4">
+                      <img src={qrState.qr_data_url} alt="WhatsApp QR Code" className="h-56 w-56 rounded" />
+                      <p className="text-xs text-slate-600 text-center">
+                        Open WhatsApp → Menu / Settings → <strong>Linked Devices</strong> → <strong>Link a Device</strong>
+                      </p>
+                    </div>
+                  )}
+
+                  {qrState?.status === 'connected' && (
+                    <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3">
+                      <div className="flex items-center gap-2 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                        <CheckCircle2 className="h-4 w-4" />
+                        Linked to {qrState.name || 'WhatsApp'} (+{qrState.phone})
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <Input
+                          value={testWaPhone}
+                          onChange={(e) => setTestWaPhone(e.target.value)}
+                          placeholder="Test phone (e.g. 919876543210)"
+                          className="h-8 text-xs"
+                        />
+                        <Input
+                          value={testWaMsg}
+                          onChange={(e) => setTestWaMsg(e.target.value)}
+                          placeholder="Test message"
+                          className="h-8 text-xs"
+                        />
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => testQrSendMut.mutate()}
+                        disabled={testQrSendMut.isPending || !testWaPhone}
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                        {testQrSendMut.isPending ? 'Sending...' : 'Send Test WhatsApp'}
+                      </Button>
+                    </div>
+                  )}
+
+                  {qrState?.error && <div className="text-xs text-destructive">{qrState.error}</div>}
+
+                  <div className="flex flex-wrap gap-2">
+                    {qrState?.status !== 'connected' ? (
+                      <Button onClick={() => qrConnectMut.mutate()} disabled={qrConnectMut.isPending}>
+                        {qrConnectMut.isPending || qrState?.status === 'connecting' ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <QrCode className="h-4 w-4" />
+                        )}
+                        {qrState?.status === 'qr' ? 'Refresh QR Code' : 'Generate QR Code & Connect'}
+                      </Button>
+                    ) : (
+                      <Button variant="destructive" size="sm" onClick={() => qrDisconnectMut.mutate()} disabled={qrDisconnectMut.isPending}>
+                        <Unplug className="h-4 w-4" /> Disconnect QR Session
+                      </Button>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* 2. Easy WhatsApp Number Connect (Zero Setup) */}
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Smartphone className="h-4 w-4 text-primary" />
+                    Easy WhatsApp Connect (Click-to-Chat)
+                  </CardTitle>
+                  <CardDescription>
+                    Fastest option: just enter your farm WhatsApp number—no QR scan or Meta Business approval needed.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div>
+                    <Label>Farm WhatsApp Number (with Country Code)</Label>
+                    <Input
+                      value={easyPhone}
+                      onChange={(e) => setEasyPhone(e.target.value)}
+                      placeholder="e.g. 919876543210"
+                    />
+                  </div>
+                  <div>
+                    <Label>Display Label</Label>
+                    <Input
+                      value={easyName}
+                      onChange={(e) => setEasyName(e.target.value)}
+                      placeholder="Farm WhatsApp"
+                    />
+                  </div>
+                  <Button onClick={() => easyWaMut.mutate()} disabled={easyWaMut.isPending || !easyPhone.trim()}>
+                    {easyWaMut.isPending ? 'Connecting...' : 'Enable Easy WhatsApp'}
+                  </Button>
+                </CardContent>
+              </Card>
+            </div>
+
+            {/* 3. Meta OAuth & Token Connect (Facebook / Instagram / Cloud API) */}
             <Card>
               <CardHeader>
-                <CardTitle>Connect Single Farm Facebook, Instagram &amp; WhatsApp Accounts</CardTitle>
+                <CardTitle>Connect Facebook, Instagram &amp; WhatsApp Cloud API</CardTitle>
                 <CardDescription>
-                  No passwords stored. Use Meta OAuth or verify a Meta Graph API token directly against graph.facebook.com.
+                  No passwords stored. Use Meta OAuth or paste a Meta Graph API token.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-5">
-                <div>
+                <div className="flex flex-wrap gap-2">
                   <Button variant="outline" onClick={handleMetaOAuth}>
                     Authorize Facebook Page &amp; Instagram via Meta OAuth
                   </Button>
+                  <a
+                    href="https://developers.facebook.com/tools/explorer/"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-xs font-medium hover:bg-muted"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" /> Open Meta Graph Explorer
+                  </a>
                 </div>
 
                 <div className="border-t pt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-2xl">

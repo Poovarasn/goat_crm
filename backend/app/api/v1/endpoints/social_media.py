@@ -1,5 +1,7 @@
+import asyncio
 import json
 import shutil
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -28,6 +30,66 @@ from app.schemas.operations import SocialPostCreate
 
 router = APIRouter(prefix="/social-media", tags=["Social Media & WhatsApp"])
 _meta_state = URLSafeTimedSerializer(settings.SECRET_KEY, salt="meta-oauth-state")
+WA_BRIDGE_URL = "http://127.0.0.1:8002"
+_wa_bridge_proc: Optional[subprocess.Popen] = None
+
+
+async def _ensure_wa_bridge_running() -> None:
+    global _wa_bridge_proc
+    try:
+        async with httpx.AsyncClient(timeout=2.0) as client:
+            r = await client.get(f"{WA_BRIDGE_URL}/status")
+            if r.status_code == 200:
+                return
+    except Exception:
+        pass
+
+    bridge_dir = Path(__file__).resolve().parents[4] / "whatsapp-bridge"
+    server_js = bridge_dir / "server.js"
+    if not server_js.exists():
+        raise HTTPException(status_code=500, detail="whatsapp-bridge/server.js not found.")
+
+    if _wa_bridge_proc is None or _wa_bridge_proc.poll() is not None:
+        _wa_bridge_proc = subprocess.Popen(
+            ["node", str(server_js)],
+            cwd=str(bridge_dir),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        for _ in range(15):
+            await asyncio.sleep(0.4)
+            try:
+                async with httpx.AsyncClient(timeout=1.5) as client:
+                    r = await client.get(f"{WA_BRIDGE_URL}/status")
+                    if r.status_code == 200:
+                        return
+            except Exception:
+                pass
+
+
+def _sync_whatsapp_qr_account(db: Session, data: dict, user_id: Optional[int] = None) -> None:
+    acc = db.query(SocialAccount).filter(SocialAccount.platform == "whatsapp").first()
+    if not acc:
+        acc = SocialAccount(farm_id=1, platform="whatsapp")
+        db.add(acc)
+    if data.get("status") == "connected":
+        acc.is_connected = True
+        acc.account_name = f"WhatsApp QR ({data.get('phone') or data.get('name') or 'Linked'})"
+        acc.account_identifier = "qr-bridge"
+        acc.phone_number_id = data.get("phone") or acc.phone_number_id
+        acc.last_verified_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        acc.last_error = None
+        if user_id:
+            acc.connected_by = user_id
+        db.commit()
+    elif data.get("status") == "disconnected" and acc.account_identifier == "qr-bridge" and acc.is_connected:
+        acc.is_connected = False
+        db.commit()
+
+
+class EasyWhatsAppConnectRequest(BaseModel):
+    phone_number: str
+    account_name: Optional[str] = "Farm WhatsApp"
 
 
 class ConnectMetaTokenRequest(BaseModel):
@@ -71,6 +133,92 @@ def get_connected_accounts(db: Session = Depends(get_db), _user: User = Depends(
         }
         for a in accounts
     ]
+
+
+@router.get("/whatsapp-qr/status")
+async def whatsapp_qr_status(db: Session = Depends(get_db), _user: User = Depends(get_current_user)):
+    try:
+        async with httpx.AsyncClient(timeout=2.5) as client:
+            r = await client.get(f"{WA_BRIDGE_URL}/status")
+            data = r.json()
+    except Exception:
+        return {"status": "disconnected", "qr_data_url": None, "phone": None, "name": None, "error": None}
+    _sync_whatsapp_qr_account(db, data)
+    return data
+
+
+@router.post("/whatsapp-qr/connect")
+async def whatsapp_qr_connect(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    await _ensure_wa_bridge_running()
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        r = await client.post(f"{WA_BRIDGE_URL}/connect")
+        data = r.json()
+    _sync_whatsapp_qr_account(db, data, user_id=admin.id)
+    return data
+
+
+@router.post("/whatsapp-qr/disconnect")
+async def whatsapp_qr_disconnect(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            r = await client.post(f"{WA_BRIDGE_URL}/disconnect")
+            data = r.json()
+    except Exception:
+        data = {"status": "disconnected", "qr_data_url": None, "phone": None, "name": None, "error": None}
+    _sync_whatsapp_qr_account(db, {"status": "disconnected"}, user_id=admin.id)
+    return data
+
+
+@router.post("/whatsapp/easy-connect")
+def whatsapp_easy_connect(
+    payload: EasyWhatsAppConnectRequest,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    digits = "".join(ch for ch in payload.phone_number if ch.isdigit())
+    if len(digits) < 7:
+        raise HTTPException(status_code=400, detail="Enter a valid WhatsApp phone number with country code.")
+    acc = db.query(SocialAccount).filter(SocialAccount.platform == "whatsapp").first()
+    if not acc:
+        acc = SocialAccount(farm_id=admin.farm_id, platform="whatsapp")
+        db.add(acc)
+    acc.account_name = f"{payload.account_name or 'Farm WhatsApp'} (+{digits})"
+    acc.account_identifier = "click-to-chat"
+    acc.phone_number_id = digits
+    acc.is_connected = True
+    acc.last_verified_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    acc.last_error = None
+    acc.connected_by = admin.id
+    log_audit(db, action="CONNECT_WHATSAPP_EASY", entity_type="social_account", user=admin, details={"phone": digits})
+    db.commit()
+    return {"message": f"WhatsApp Easy Click-to-Chat connected (+{digits}).", "account_name": acc.account_name}
+
+
+@router.post("/whatsapp-qr/send")
+async def whatsapp_qr_send(
+    payload: WhatsAppShareRequest,
+    db: Session = Depends(get_db),
+    _user: User = Depends(get_current_user),
+):
+    digits = "".join(ch for ch in payload.recipient_phone if ch.isdigit())
+    if not digits:
+        raise HTTPException(status_code=400, detail="Recipient phone number is required.")
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            r = await client.post(
+                f"{WA_BRIDGE_URL}/send",
+                json={"phone": digits, "message": payload.message},
+            )
+            if r.status_code == 200:
+                return {"sent_via_qr": True, **r.json()}
+            detail = r.json().get("detail", "QR session send failed")
+    except Exception as exc:
+        detail = str(exc)
+    return {
+        "sent_via_qr": False,
+        "error": detail,
+        "click_to_chat_url": f"https://wa.me/{digits}?text={quote(payload.message)}",
+    }
 
 
 @router.get("/meta/authorize")
@@ -343,13 +491,26 @@ async def create_or_publish_post(
                 errors.append(f"Instagram: {err}")
 
         if payload.share_whatsapp and payload.whatsapp_recipient_phone:
-            wa_res = await send_whatsapp_message(db, payload.whatsapp_recipient_phone, full_caption)
-            whatsapp_link = wa_res.get("click_to_chat_url", whatsapp_link)
-            if wa_res.get("sent_via_api"):
-                post.whatsapp_message_id = wa_res.get("message_id")
-                any_success = True
-            elif wa_res.get("error"):
-                errors.append(f"WhatsApp: {wa_res['error']}")
+            acc_wa = db.query(SocialAccount).filter(SocialAccount.platform == "whatsapp").first()
+            if acc_wa and acc_wa.is_connected and acc_wa.account_identifier == "qr-bridge":
+                qr_res = await whatsapp_qr_send(
+                    WhatsAppShareRequest(recipient_phone=payload.whatsapp_recipient_phone, message=full_caption),
+                    db=db,
+                    _user=user,
+                )
+                if qr_res.get("sent_via_qr"):
+                    post.whatsapp_message_id = qr_res.get("message_id") or "qr-sent"
+                    any_success = True
+                elif qr_res.get("error"):
+                    errors.append(f"WhatsApp QR: {qr_res['error']}")
+            else:
+                wa_res = await send_whatsapp_message(db, payload.whatsapp_recipient_phone, full_caption)
+                whatsapp_link = wa_res.get("click_to_chat_url", whatsapp_link)
+                if wa_res.get("sent_via_api"):
+                    post.whatsapp_message_id = wa_res.get("message_id")
+                    any_success = True
+                elif wa_res.get("error"):
+                    errors.append(f"WhatsApp: {wa_res['error']}")
 
         if errors and not any_success:
             post.status = "Failed"
