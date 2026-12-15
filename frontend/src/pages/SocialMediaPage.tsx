@@ -40,6 +40,9 @@ export function SocialMediaPage() {
   })
   const [easyPhone, setEasyPhone] = useState('')
   const [easyName, setEasyName] = useState('Farm WhatsApp')
+  const [easyFbHandle, setEasyFbHandle] = useState('')
+  const [easyIgHandle, setEasyIgHandle] = useState('')
+  const [autoMetaToken, setAutoMetaToken] = useState('')
   const [testWaPhone, setTestWaPhone] = useState('')
   const [testWaMsg, setTestWaMsg] = useState('Hello from Goat Farm CRM!')
 
@@ -133,6 +136,29 @@ export function SocialMediaPage() {
         setErrorMsg(res.error || 'Could not send test message.')
       }
     },
+  })
+
+  const easySocialMut = useMutation({
+    mutationFn: async (vars: { platform: 'facebook' | 'instagram'; handle_or_url: string }) =>
+      (await api.post('/social-media/meta/easy-link', vars)).data,
+    onSuccess: (res) => {
+      setErrorMsg(null)
+      setFeedback(res.message)
+      qc.invalidateQueries({ queryKey: ['social-accounts'] })
+    },
+    onError: (err: any) => setErrorMsg(err.response?.data?.detail || 'Could not connect account.'),
+  })
+
+  const autoMetaMut = useMutation({
+    mutationFn: async () =>
+      (await api.post('/social-media/meta/auto-discover', { access_token: autoMetaToken })).data,
+    onSuccess: (res) => {
+      setErrorMsg(null)
+      setFeedback(res.message)
+      setAutoMetaToken('')
+      qc.invalidateQueries({ queryKey: ['social-accounts'] })
+    },
+    onError: (err: any) => setErrorMsg(err.response?.data?.detail || 'Auto-discover failed.'),
   })
 
   const handleMetaOAuth = async () => {
@@ -453,7 +479,86 @@ export function SocialMediaPage() {
               </Card>
             </div>
 
-            {/* 3. Meta OAuth & Token Connect (Facebook / Instagram / Cloud API) */}
+            {/* 3. Easy Facebook & Instagram Connect (Zero API Setup) */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Easy Facebook &amp; Instagram Connect</CardTitle>
+                  <CardDescription>
+                    Fastest way: just enter your Facebook Page link or Instagram @username — no developer app or IDs needed.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="flex gap-2 items-end">
+                    <div className="flex-1">
+                      <Label>Facebook Page URL or Name</Label>
+                      <Input
+                        value={easyFbHandle}
+                        onChange={(e) => setEasyFbHandle(e.target.value)}
+                        placeholder="e.g. https://facebook.com/MyGoatFarm"
+                      />
+                    </div>
+                    <Button
+                      onClick={() => easySocialMut.mutate({ platform: 'facebook', handle_or_url: easyFbHandle })}
+                      disabled={easySocialMut.isPending || !easyFbHandle.trim()}
+                    >
+                      Connect Facebook
+                    </Button>
+                  </div>
+                  <div className="flex gap-2 items-end">
+                    <div className="flex-1">
+                      <Label>Instagram @Username or URL</Label>
+                      <Input
+                        value={easyIgHandle}
+                        onChange={(e) => setEasyIgHandle(e.target.value)}
+                        placeholder="e.g. @mygoatfarm"
+                      />
+                    </div>
+                    <Button
+                      onClick={() => easySocialMut.mutate({ platform: 'instagram', handle_or_url: easyIgHandle })}
+                      disabled={easySocialMut.isPending || !easyIgHandle.trim()}
+                    >
+                      Connect Instagram
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">1-Click Auto-Connect via Meta Token</CardTitle>
+                  <CardDescription>
+                    Paste one Meta Access Token to automatically detect &amp; connect both your Facebook Page and Instagram Business account.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div>
+                    <Label>Meta User / Page Access Token</Label>
+                    <Input
+                      type="password"
+                      value={autoMetaToken}
+                      onChange={(e) => setAutoMetaToken(e.target.value)}
+                      placeholder="Paste token from Meta Graph Explorer..."
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button onClick={() => autoMetaMut.mutate()} disabled={autoMetaMut.isPending || !autoMetaToken.trim()}>
+                      {autoMetaMut.isPending ? 'Connecting...' : 'Auto-Discover & Connect Both'}
+                    </Button>
+                    <a
+                      href="https://developers.facebook.com/tools/explorer/"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-xs font-medium hover:bg-muted"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" /> Get Token
+                    </a>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+
+            {/* 4. Advanced: Meta OAuth & Manual Token Connect */}
             <Card>
               <CardHeader>
                 <CardTitle>Connect Facebook, Instagram &amp; WhatsApp Cloud API</CardTitle>

@@ -92,6 +92,16 @@ class EasyWhatsAppConnectRequest(BaseModel):
     account_name: Optional[str] = "Farm WhatsApp"
 
 
+class EasySocialLinkRequest(BaseModel):
+    platform: str  # 'facebook' | 'instagram'
+    handle_or_url: str
+    account_name: Optional[str] = None
+
+
+class MetaAutoDiscoverRequest(BaseModel):
+    access_token: str
+
+
 class ConnectMetaTokenRequest(BaseModel):
     platform: str  # 'facebook' | 'instagram' | 'whatsapp'
     access_token: str
@@ -219,6 +229,102 @@ async def whatsapp_qr_send(
         "error": detail,
         "click_to_chat_url": f"https://wa.me/{digits}?text={quote(payload.message)}",
     }
+
+
+@router.post("/meta/easy-link")
+def social_easy_link_connect(
+    payload: EasySocialLinkRequest,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    platform = payload.platform.lower().strip()
+    if platform not in {"facebook", "instagram"}:
+        raise HTTPException(status_code=400, detail="Platform must be facebook or instagram.")
+    handle = payload.handle_or_url.strip()
+    if not handle:
+        raise HTTPException(status_code=400, detail="Page URL or username is required.")
+
+    acc = db.query(SocialAccount).filter(SocialAccount.platform == platform).first()
+    if not acc:
+        acc = SocialAccount(farm_id=admin.farm_id, platform=platform)
+        db.add(acc)
+    acc.account_name = payload.account_name.strip() if payload.account_name else handle
+    acc.account_identifier = "easy-link"
+    if platform == "facebook":
+        acc.page_id = handle
+    else:
+        acc.ig_user_id = handle
+    acc.is_connected = True
+    acc.last_verified_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    acc.last_error = None
+    acc.connected_by = admin.id
+    log_audit(db, action="CONNECT_SOCIAL_EASY", entity_type="social_account", user=admin, details={"platform": platform, "handle": handle})
+    db.commit()
+    return {"message": f"{platform.capitalize()} Easy Connect enabled ({acc.account_name}).", "account_name": acc.account_name}
+
+
+@router.post("/meta/auto-discover")
+async def meta_auto_discover_and_connect(
+    payload: MetaAutoDiscoverRequest,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    token = payload.access_token.strip()
+    if not token:
+        raise HTTPException(status_code=400, detail="Access token is required.")
+
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        resp = await client.get(
+            f"{GRAPH_API_BASE}/me/accounts",
+            params={
+                "fields": "id,name,access_token,instagram_business_account{id,username}",
+                "access_token": token,
+            },
+        )
+    if resp.status_code != 200:
+        raise HTTPException(status_code=400, detail=f"Meta token verification failed: {resp.text[:250]}")
+
+    pages = resp.json().get("data", [])
+    if not pages:
+        raise HTTPException(status_code=400, detail="No Facebook Pages found for this token. Ensure pages_show_list permission is granted.")
+
+    first_page = pages[0]
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    connected: list[str] = []
+
+    fb_acc = db.query(SocialAccount).filter(SocialAccount.platform == "facebook").first()
+    if not fb_acc:
+        fb_acc = SocialAccount(farm_id=admin.farm_id, platform="facebook")
+        db.add(fb_acc)
+    fb_acc.account_name = first_page.get("name") or "Facebook Page"
+    fb_acc.account_identifier = first_page["id"]
+    fb_acc.page_id = first_page["id"]
+    fb_acc.encrypted_access_token = encrypt_secret(first_page.get("access_token") or token)
+    fb_acc.is_connected = True
+    fb_acc.last_verified_at = now
+    fb_acc.last_error = None
+    fb_acc.connected_by = admin.id
+    connected.append(f"Facebook ({fb_acc.account_name})")
+
+    ig_info = first_page.get("instagram_business_account")
+    if ig_info and ig_info.get("id"):
+        ig_acc = db.query(SocialAccount).filter(SocialAccount.platform == "instagram").first()
+        if not ig_acc:
+            ig_acc = SocialAccount(farm_id=admin.farm_id, platform="instagram")
+            db.add(ig_acc)
+        ig_acc.account_name = f"@{ig_info.get('username')}" if ig_info.get("username") else "Instagram Business"
+        ig_acc.account_identifier = ig_info["id"]
+        ig_acc.ig_user_id = ig_info["id"]
+        ig_acc.encrypted_access_token = encrypt_secret(first_page.get("access_token") or token)
+        ig_acc.is_connected = True
+        ig_acc.last_verified_at = now
+        ig_acc.last_error = None
+        ig_acc.connected_by = admin.id
+        connected.append(f"Instagram ({ig_acc.account_name})")
+
+    log_audit(db, action="CONNECT_META_AUTO", entity_type="social_account", user=admin, details={"connected": connected})
+    db.commit()
+    return {"message": f"Connected: {', '.join(connected)}", "connected": connected}
 
 
 @router.get("/meta/authorize")
