@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.models.entities import (
     Batch,
+    BreedingRecord,
     Cage,
     CageAssignment,
     CageTransfer,
@@ -32,6 +33,69 @@ from app.utils.codes import get_financial_year
 
 def clear_sample_data(db: Session) -> dict[str, int]:
     """Delete all records marked is_sample=True in strict foreign-key dependency order."""
+    sample_goat_ids = db.query(Goat.id).filter(Goat.is_sample.is_(True))
+    sample_cage_ids = db.query(Cage.id).filter(Cage.is_sample.is_(True))
+    sample_season_ids = db.query(Season.id).filter(Season.is_sample.is_(True))
+    sample_customer_ids = db.query(Customer.id).filter(Customer.is_sample.is_(True))
+
+    # Detach nullable foreign keys on non-sample rows that reference sample records
+    db.query(SaleItem).filter(SaleItem.is_sample.is_(False), SaleItem.goat_id.in_(sample_goat_ids)).update(
+        {SaleItem.goat_id: None}, synchronize_session=False
+    )
+    db.query(SaleItem).filter(SaleItem.is_sample.is_(False), SaleItem.cage_id.in_(sample_cage_ids)).update(
+        {SaleItem.cage_id: None}, synchronize_session=False
+    )
+    db.query(Sale).filter(Sale.is_sample.is_(False), Sale.season_id.in_(sample_season_ids)).update(
+        {Sale.season_id: None}, synchronize_session=False
+    )
+    db.query(Sale).filter(Sale.is_sample.is_(False), Sale.cage_id.in_(sample_cage_ids)).update(
+        {Sale.cage_id: None}, synchronize_session=False
+    )
+    db.query(Purchase).filter(Purchase.is_sample.is_(False), Purchase.season_id.in_(sample_season_ids)).update(
+        {Purchase.season_id: None}, synchronize_session=False
+    )
+    db.query(Invoice).filter(Invoice.is_sample.is_(False), Invoice.customer_id.in_(sample_customer_ids)).update(
+        {Invoice.customer_id: None}, synchronize_session=False
+    )
+    db.query(Payment).filter(Payment.is_sample.is_(False), Payment.customer_id.in_(sample_customer_ids)).update(
+        {Payment.customer_id: None}, synchronize_session=False
+    )
+    db.query(WeightRecord).filter(WeightRecord.is_sample.is_(False), WeightRecord.season_id.in_(sample_season_ids)).update(
+        {WeightRecord.season_id: None}, synchronize_session=False
+    )
+    db.query(WeightRecord).filter(WeightRecord.is_sample.is_(False), WeightRecord.cage_id.in_(sample_cage_ids)).update(
+        {WeightRecord.cage_id: None}, synchronize_session=False
+    )
+    db.query(Goat).filter(Goat.is_sample.is_(False), Goat.season_id.in_(sample_season_ids)).update(
+        {Goat.season_id: None}, synchronize_session=False
+    )
+    db.query(Goat).filter(Goat.is_sample.is_(False), Goat.current_cage_id.in_(sample_cage_ids)).update(
+        {Goat.current_cage_id: None}, synchronize_session=False
+    )
+    db.query(BreedingRecord).filter(BreedingRecord.sire_id.in_(sample_goat_ids)).update(
+        {BreedingRecord.sire_id: None}, synchronize_session=False
+    )
+    db.query(BreedingRecord).filter(BreedingRecord.dam_id.in_(sample_goat_ids)).delete(synchronize_session=False)
+
+    # Preserve sample customers/cages still referenced by non-NULL FKs on non-sample rows
+    protected_customer_ids = [
+        r[0] for r in db.query(Sale.customer_id).filter(Sale.is_sample.is_(False)).distinct().all() if r[0] is not None
+    ]
+    if protected_customer_ids:
+        db.query(Customer).filter(Customer.is_sample.is_(True), Customer.id.in_(protected_customer_ids)).update(
+            {Customer.is_sample: False}, synchronize_session=False
+        )
+
+    protected_cage_ids = [
+        r[0]
+        for r in db.query(CageAssignment.cage_id).filter(CageAssignment.is_sample.is_(False)).distinct().all()
+        if r[0] is not None
+    ]
+    if protected_cage_ids:
+        db.query(Cage).filter(Cage.is_sample.is_(True), Cage.id.in_(protected_cage_ids)).update(
+            {Cage.is_sample: False}, synchronize_session=False
+        )
+
     counts: dict[str, int] = {}
     ordered_models = [
         Notification,
@@ -48,6 +112,7 @@ def clear_sample_data(db: Session) -> dict[str, int]:
         CageTransfer,
         CageAssignment,
         PurchaseItem,
+        BreedingRecord,
         Goat,
         Purchase,
         Customer,
