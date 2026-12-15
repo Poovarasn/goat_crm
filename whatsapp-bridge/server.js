@@ -1,14 +1,17 @@
-const http = require('http')
-const path = require('path')
-const fs = require('fs')
-const QRCode = require('qrcode')
-const pino = require('pino')
-const {
-  default: makeWASocket,
+import http from 'http'
+import path from 'path'
+import fs from 'fs'
+import { fileURLToPath } from 'url'
+import QRCode from 'qrcode'
+import pino from 'pino'
+import makeWASocket, {
   DisconnectReason,
   fetchLatestBaileysVersion,
   useMultiFileAuthState,
-} = require('@whiskeysockets/baileys')
+} from '@whiskeysockets/baileys'
+
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
 
 const PORT = Number(process.env.WA_BRIDGE_PORT || 8002)
 const AUTH_DIR = path.resolve(__dirname, '..', 'data', 'wa-session')
