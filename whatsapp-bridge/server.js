@@ -13,6 +13,13 @@ import makeWASocket, {
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
+process.on('unhandledRejection', (err) => {
+  console.error('WhatsApp Bridge unhandledRejection:', err?.message || err)
+})
+process.on('uncaughtException', (err) => {
+  console.error('WhatsApp Bridge uncaughtException:', err?.message || err)
+})
+
 const PORT = Number(process.env.WA_BRIDGE_PORT || 8002)
 const AUTH_DIR = path.resolve(__dirname, '..', 'data', 'wa-session')
 
