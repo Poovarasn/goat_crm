@@ -26,7 +26,7 @@ cd /d "%ROOT%backend"
 .venv\Scripts\alembic.exe upgrade head || goto :failed
 
 echo [3/4] Starting backend, frontend and WhatsApp bridge...
-call :running 8000 && (echo   Backend is already running on port 8000, skipping.) || start "GoatFarm Backend" /D "%ROOT%backend" cmd /k ".venv\Scripts\uvicorn.exe app.main:app --reload --port 8000"
+call :backend_running && (echo   Backend is already running or starting on port 8000, skipping.) || start "GoatFarm Backend" /D "%ROOT%backend" cmd /k ".venv\Scripts\uvicorn.exe app.main:app --reload --port 8000"
 call :running 8002 && (echo   WhatsApp is already running on port 8002, skipping.) || start "GoatFarm WhatsApp" /D "%ROOT%whatsapp-bridge" cmd /k "npm.cmd start"
 call :running 5173 && (echo   Frontend is already running on port 5173, skipping.) || start "GoatFarm Frontend" /D "%ROOT%frontend" cmd /k "npm.cmd run dev"
 
@@ -48,3 +48,9 @@ exit /b 1
 netstat -ano -p TCP | findstr /R /C:":%1 .*LISTENING" >nul && exit /b 0
 netstat -ano -p TCPv6 | findstr /R /C:":%1 .*LISTENING" >nul && exit /b 0
 exit /b 1
+
+:backend_running
+call :running 8000 && exit /b 0
+rem The port opens only after startup finishes, so also look for the process.
+powershell.exe -NoProfile -Command "if (Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'uvicorn.exe' -and $_.CommandLine -like '*--port 8000*' }) { exit 0 } else { exit 1 }"
+exit /b %errorlevel%
