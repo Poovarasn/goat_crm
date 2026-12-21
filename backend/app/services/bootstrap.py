@@ -44,25 +44,27 @@ DEFAULT_SETTINGS = [
 ]
 
 
+DEFAULT_FARM = {
+    "name": "Green Valley Goat Farm",
+    "owner_name": "Farm Administrator",
+    "phone": "+91-9876543210",
+    "email": "admin@goatfarm.local",
+    "address": "Plot 12, Rural Agri Zone",
+    "city": "Coimbatore",
+    "state": "Tamil Nadu",
+    "gst_enabled": False,
+    "gst_rate": 0.0,
+    "default_currency": "INR",
+    "currency_symbol": "₹",
+    "financial_year_start_month": 4,
+    "invoice_prefix": "INV",
+}
+
+
 def bootstrap_defaults(db: Session) -> None:
     farm = db.query(Farm).filter(Farm.id == 1).first()
     if not farm:
-        farm = Farm(
-            id=1,
-            name="Green Valley Goat Farm",
-            owner_name="Farm Administrator",
-            phone="+91-9876543210",
-            email="admin@goatfarm.local",
-            address="Plot 12, Rural Agri Zone",
-            city="Coimbatore",
-            state="Tamil Nadu",
-            gst_enabled=False,
-            gst_rate=0.0,
-            default_currency="INR",
-            currency_symbol="₹",
-            financial_year_start_month=4,
-            invoice_prefix="INV",
-        )
+        farm = Farm(id=1, **DEFAULT_FARM)
         db.add(farm)
         db.flush()
 

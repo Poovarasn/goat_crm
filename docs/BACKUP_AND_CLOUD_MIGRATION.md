@@ -12,6 +12,14 @@
 3. Click **Download** to copy the `.db` file to an external USB drive or cloud storage.
 4. To restore, click **Restore** next to a snapshot (or upload a `.db` file via **Restore from .db File**). The system validates SQLite integrity (`PRAGMA integrity_check`) and automatically saves a `pre_restore` snapshot before overwriting the live database.
 
+### Factory Reset (Admin only)
+1. Open **Backup & Restore** and click **Factory Reset**.
+2. Type `RESET` and confirm.
+
+The system first saves and checks two files in `backups\`: `goat_farm_factory_reset_<date>.db` (database) and `goat_farm_factory_reset_<date>.uploads.zip` (photos and files). It then deletes all farm data and uploads, resets the farm profile and settings, and disconnects social accounts. User accounts and existing backups are kept. If the backup fails, nothing is deleted.
+
+To undo a reset, click **Restore** next to the `factory reset` snapshot. This brings back the database and the uploaded files. WhatsApp must be linked again by scanning the QR code.
+
 ---
 
 ## 2. Sample Data Removal

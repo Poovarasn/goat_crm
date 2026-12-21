@@ -1,16 +1,20 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { DatabaseBackup, Download, RotateCcw, Upload } from 'lucide-react'
+import { DatabaseBackup, Download, RotateCcw, TriangleAlert, Upload } from 'lucide-react'
 import api from '@/services/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input, Label } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
 export function BackupPage() {
   const qc = useQueryClient()
   const [restoreTarget, setRestoreTarget] = useState<string | null>(null)
+  const [resetOpen, setResetOpen] = useState(false)
+  const [resetText, setResetText] = useState('')
   const [feedback, setFeedback] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
@@ -39,6 +43,26 @@ export function BackupPage() {
     onError: (err: any) => {
       setRestoreTarget(null)
       setErrorMsg(err.response?.data?.detail || 'Restore failed.')
+    },
+  })
+
+  const closeReset = () => {
+    setResetOpen(false)
+    setResetText('')
+  }
+
+  const resetMut = useMutation({
+    mutationFn: async () => (await api.post('/backup/factory-reset', { confirmation: resetText })).data,
+    onSuccess: (res) => {
+      closeReset()
+      setErrorMsg(null)
+      setFeedback(res.message)
+      qc.resetQueries()
+    },
+    onError: (err: any) => {
+      closeReset()
+      setFeedback(null)
+      setErrorMsg(err.response?.data?.detail || 'Could not confirm the factory reset. Reload the page to check your data.')
     },
   })
 
@@ -94,7 +118,7 @@ export function BackupPage() {
       <Card>
         <CardHeader>
           <CardTitle>Local Backup Snapshots</CardTitle>
-          <CardDescription>Stored locally in d:\crm\backups\. Restoring automatically creates a pre-restore snapshot first.</CardDescription>
+          <CardDescription>Stored locally in the project's backups folder. Restoring automatically creates a pre-restore snapshot first.</CardDescription>
         </CardHeader>
         <CardContent className="p-0">
           <Table>
@@ -140,6 +164,68 @@ export function BackupPage() {
           </Table>
         </CardContent>
       </Card>
+
+      <Card className="border-destructive/40">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-destructive">
+            <TriangleAlert className="h-5 w-5" /> Factory Reset
+          </CardTitle>
+          <CardDescription>
+            Saves a full backup first, then deletes all farm data. User accounts and existing backups are kept.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button variant="destructive" onClick={() => setResetOpen(true)}>
+            Factory Reset
+          </Button>
+        </CardContent>
+      </Card>
+
+      <Dialog open={resetOpen} onOpenChange={(o) => !o && !resetMut.isPending && closeReset()}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Delete all farm data?</DialogTitle>
+          </DialogHeader>
+          <form
+            className="space-y-4 text-sm"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (resetText === 'RESET' && !resetMut.isPending) resetMut.mutate()
+            }}
+          >
+            <p>
+              <strong>Deleted:</strong> goats, cages, seasons, purchases, sales, invoices, expenses, health records,
+              customers, suppliers, reminders, Lucy chats, activity logs, and uploaded photos and files.
+            </p>
+            <p>
+              <strong>Set back to default:</strong> farm profile, prices, and all settings. Google, Facebook, Instagram
+              and WhatsApp must be connected again.
+            </p>
+            <p>
+              <strong>Kept:</strong> all user accounts and passwords, and all backups. If the backup fails, nothing is
+              deleted.
+            </p>
+            <div className="space-y-2">
+              <Label htmlFor="reset-confirm">Type RESET to confirm</Label>
+              <Input
+                id="reset-confirm"
+                value={resetText}
+                onChange={(e) => setResetText(e.target.value)}
+                autoComplete="off"
+                disabled={resetMut.isPending}
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={closeReset} disabled={resetMut.isPending}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="destructive" disabled={resetText !== 'RESET' || resetMut.isPending}>
+                {resetMut.isPending ? 'Backing up and deleting...' : 'Back Up and Delete All Data'}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <ConfirmDialog
         open={restoreTarget !== null}

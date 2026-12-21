@@ -409,6 +409,10 @@ class SocialPostCreate(BaseModel):
     scheduled_at: Optional[datetime] = None
 
 
+class FactoryResetRequest(BaseModel):
+    confirmation: str
+
+
 class SettingUpdateItem(BaseModel):
     key: str
     value: Optional[str] = None

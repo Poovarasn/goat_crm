@@ -31,7 +31,7 @@ from app.api.v1.endpoints import (
 )
 from app.core.config import settings
 from app.core.database import Base, SessionLocal, engine
-from app.models.entities import Cage, Goat, Season
+from app.models.entities import User
 from app.services.bootstrap import bootstrap_defaults
 from app.services.sample_data import seed_sample_data
 from app.tasks.scheduler import start_scheduler, stop_scheduler
@@ -47,8 +47,11 @@ async def lifespan(_app: FastAPI):
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
+        # Sample data is for brand-new installs only. A farm emptied by a factory reset
+        # still has its users, and must stay empty after a restart.
+        is_new_install = db.query(User).count() == 0
         bootstrap_defaults(db)
-        if db.query(Season).count() == 0 and db.query(Cage).count() == 0 and db.query(Goat).count() == 0:
+        if is_new_install:
             seed_sample_data(db)
     finally:
         db.close()

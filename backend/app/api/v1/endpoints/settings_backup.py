@@ -1,9 +1,11 @@
+import logging
 import shutil
 import sqlite3
 from pathlib import Path
 from typing import List
 from uuid import uuid4
 
+import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
@@ -15,10 +17,12 @@ from app.models.entities import ApplicationSetting, AuditLog, Farm, Goat, User
 from app.repositories.audit import log_audit
 from app.schemas.common import MessageResponse
 from app.schemas.farm import FarmOut, FarmUpdate
-from app.schemas.operations import SettingUpdateItem
+from app.schemas.operations import FactoryResetRequest, SettingUpdateItem
+from app.services.factory_reset import factory_reset, restore_uploads
 from app.tasks.scheduler import create_sqlite_backup
 
 router = APIRouter(tags=["Settings & Backup"])
+logger = logging.getLogger("goatfarm.settings")
 
 
 @router.get("/settings/farm", response_model=FarmOut)
@@ -184,7 +188,9 @@ def list_backups(_admin: User = Depends(require_admin)):
             "file_name": f.name,
             "size_bytes": f.stat().st_size,
             "created_at": f.stat().st_mtime,
-            "backup_type": "auto" if "_auto_" in f.name else ("pre_restore" if "_pre_restore_" in f.name else "manual"),
+            "backup_type": next(
+                (t for t in ("auto", "pre_restore", "factory_reset") if f"_{t}_" in f.name), "manual"
+            ),
         }
         for f in files
     ]
@@ -227,7 +233,11 @@ def restore_from_backup_file(file_name: str, db: Session = Depends(get_db), admi
         dst_conn.close()
         src_conn.close()
 
-    return MessageResponse(message=f"Database restored from {safe_name}. A pre-restore snapshot was saved automatically.")
+    restored_files = restore_uploads(backup_path)
+    files_note = f" {restored_files} uploaded file(s) were also restored." if restored_files else ""
+    return MessageResponse(
+        message=f"Database restored from {safe_name}.{files_note} A pre-restore snapshot was saved automatically."
+    )
 
 
 @router.post("/backup/restore-upload", response_model=MessageResponse)
@@ -269,3 +279,45 @@ async def restore_from_uploaded_file(
         src_conn.close()
 
     return MessageResponse(message="Database restored successfully from uploaded backup file.")
+
+
+# --- Factory Reset ---
+def _logout_whatsapp() -> bool:
+    """Unlink the WhatsApp session. It lives in the bridge process, outside the database."""
+    from app.api.v1.endpoints.social_media import WA_BRIDGE_URL
+
+    try:
+        httpx.post(f"{WA_BRIDGE_URL}/disconnect", timeout=15.0).raise_for_status()
+        return True
+    except httpx.ConnectError:
+        # Bridge is not running, so its saved session can be removed directly.
+        shutil.rmtree(settings.DATA_DIR / "wa-session", ignore_errors=True)
+        return not (settings.DATA_DIR / "wa-session").exists()
+    except httpx.HTTPError as exc:
+        logger.warning("WhatsApp logout failed during factory reset: %s", exc)
+        return False
+
+
+@router.post("/backup/factory-reset")
+def run_factory_reset(
+    payload: FactoryResetRequest,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    if payload.confirmation != "RESET":
+        raise HTTPException(status_code=400, detail="Type RESET to confirm the factory reset.")
+    try:
+        result = factory_reset(db, admin)
+    except Exception as exc:
+        logger.exception("Factory reset failed")
+        raise HTTPException(status_code=500, detail="Factory reset failed. No data was deleted.") from exc
+
+    message = (
+        f"Factory reset complete. Backup saved as {result['backup_file']}. "
+        f"All {result['users_kept']} user account(s) were kept."
+    )
+    if result["undeleted_files"]:
+        message += f" {result['undeleted_files']} uploaded file(s) were in use and could not be deleted."
+    if not _logout_whatsapp():
+        message += " WhatsApp could not be disconnected; disconnect it from Social Media."
+    return {**result, "message": message}
